@@ -6,6 +6,7 @@
 // here must be made there too, so both tools produce identical meshes.
 
 import { marksExtent } from "./marks.js";
+import { LIBRARY } from "./presets.js";
 
 const TAU = Math.PI * 2;
 const SIDE_ROWS = 28;
@@ -260,7 +261,7 @@ function buildSlider(sl) {
 }
 
 // ===== Faceplate =====
-const PLATE_T = 2.0;
+export const PLATE_T = 2.0;
 
 // Deterministic random numbers (Park-Miller), identical in geometry.py
 function makeRandom(seed) {
@@ -344,6 +345,27 @@ function screwPositions(a, b, ins, count) {
   return pts;
 }
 
+// ===== Faceplate formats =====
+// Rack formats follow a 19-inch rack: 482.6 mm wide, 44.45 mm per rack unit.
+// Rack Extension images are 3770 px wide and 345 px per rack unit (max 9U).
+export const RACK_W = 482.6, RACK_U = 44.45, RE_WIDTH = 3770, RE_UNIT = 345;
+
+// Faceplate settings with the size fields filled in from the format (rack formats have no wood sides)
+export function faceplateNormalize(fp) {
+  if (fp.format === "rack-extension") {
+    const u = clamp(Math.round(fp.units), 1, 9);
+    return { ...fp, units: u, widthPx: RE_WIDTH, heightPx: RE_UNIT * u, detailScale: RE_WIDTH / RACK_W,
+      sides: { ...fp.sides, enabled: false } };
+  }
+  if (fp.format === "rack-19") {
+    const u = clamp(Math.round(fp.units), 1, 12);
+    const w = Math.max(Math.round(fp.widthPx), 100);
+    return { ...fp, units: u, widthPx: w, heightPx: Math.round((w * RACK_U * u) / RACK_W), detailScale: w / RACK_W,
+      sides: { ...fp.sides, enabled: false } };
+  }
+  return fp;
+}
+
 // Plate size in mm from the image size in pixels: widthPx covers the plate plus both wood sides
 export function faceplateSize(fp) {
   const ds = Math.max(fp.detailScale, 0.1);
@@ -351,7 +373,43 @@ export function faceplateSize(fp) {
   return { w: Math.max(fp.widthPx / ds - 2 * sw, 10), h: Math.max(fp.heightPx / ds, 10), sw };
 }
 
-function buildFaceplate(fp) {
+// Rack mounting slots: x centres 8.75 mm in from each side; 1U one slot per side, 2-4U two, 5U+ three
+function rackSlots(fp, w, h) {
+  const k = w / RACK_W, unitH = h / fp.units;
+  const x = w / 2 - 8.75 * k;
+  const top = h / 2 - 6.35 * (unitH / RACK_U);
+  const ys = fp.units === 1 ? [0] : fp.units >= 5 ? [top, 0, -top] : [top, -top];
+  const out = [];
+  for (const y of ys) out.push([-x, y], [x, y]);
+  return { slots: out, slotW: 10 * k, slotH: 6.4 * k };
+}
+
+// Stadium (rounded slot) outline centred at (cx, cy), counter-clockwise
+function stadiumPts(cx, cy, w, h) {
+  const r = h / 2, c = w / 2 - r, pts = [];
+  for (let i = 0; i <= 12; i++) { const a = -Math.PI / 2 + (Math.PI * i) / 12; pts.push([cx + c + r * Math.cos(a), cy + r * Math.sin(a)]); }
+  for (let i = 0; i <= 12; i++) { const a = Math.PI / 2 + (Math.PI * i) / 12; pts.push([cx - c + r * Math.cos(a), cy + r * Math.sin(a)]); }
+  return pts;
+}
+
+// Free screws from layout items (pixel positions, optional mirroring) in plate millimetres
+export function freeScrewPositions(fp) {
+  const ds = Math.max(fp.detailScale, 0.1), out = [];
+  for (const it of fp.items || []) {
+    if (it.kind !== "screw") continue;
+    const x = (it.x - fp.widthPx / 2) / ds, y = (fp.heightPx / 2 - it.y) / ds;
+    const pts = [[x, y]];
+    const mh = it.mirror === "horizontal" || it.mirror === "both", mv = it.mirror === "vertical" || it.mirror === "both";
+    if (mh && Math.abs(x) > 1e-6) pts.push([-x, y]);
+    if (mv && Math.abs(y) > 1e-6) pts.push([x, -y]);
+    if (mh && mv && Math.abs(x) > 1e-6 && Math.abs(y) > 1e-6) pts.push([-x, -y]);
+    out.push(...pts);
+  }
+  return out;
+}
+
+function buildFaceplate(fpIn) {
+  const fp = faceplateNormalize(fpIn);
   const plate = newPart("plate");
   const { w, h, sw } = faceplateSize(fp);
   const a = w / 2, b = h / 2;
@@ -364,16 +422,21 @@ function buildFaceplate(fp) {
       addRoundedBox(sides, "wood", sx * (a + sw / 2), 0, sw / 2, b, Math.min(1.5, sw / 2), 0, PLATE_T + rise, 1.0);
     }
   }
-  let screws = null;
-  if (fp.screws.enabled) {
-    screws = newPart("screws");
-    const sc = fp.screws;
-    const rnd = makeRandom(sc.seed);
-    for (const [x, y] of screwPositions(a, b, sc.inset, sc.count)) {
-      const angle = sc.randomRotation ? rnd() * Math.PI * 2 : 0;
-      addScrew(screws, x, y, sc.diameter, sc.style, sc.head, angle, PLATE_T);
+  const screws = newPart("screws");
+  const sc = fp.screws;
+  const rnd = makeRandom(sc.seed);
+  const turn = () => (sc.randomRotation ? rnd() * Math.PI * 2 : 0);
+  if (sc.enabled) {
+    for (const [x, y] of screwPositions(a, b, sc.inset, sc.count)) addScrew(screws, x, y, sc.diameter, sc.style, sc.head, turn(), PLATE_T);
+  }
+  if (fp.format !== "custom" && fp.rack.ears) {
+    const { slots, slotW, slotH } = rackSlots(fp, w, h);
+    for (const [x, y] of slots) {
+      addPrism(plate, "recess", x, y, stadiumPts(x, y, slotW, slotH), PLATE_T - 0.2, PLATE_T + 0.03);
+      if (fp.rack.rackScrews) addScrew(screws, x, y, fp.rack.rackScrewDiameter, sc.style, sc.head, turn(), PLATE_T);
     }
   }
+  for (const [x, y] of freeScrewPositions(fp)) addScrew(screws, x, y, sc.diameter, sc.style, sc.head, turn(), PLATE_T);
   return { parts: [plate, sides, screws].filter(p => p && p.positions.length), width: w + 2 * sw,
     length: h, height: PLATE_T + (sides ? rise : 0) };
 }
@@ -384,10 +447,17 @@ export function buildControl(preset) {
   return preset.type === "slider" ? buildSlider(preset.slider) : buildKnob(preset.knob);
 }
 
+// How far the key light throws the control's shadow (mm), so the frame margin can hold it
+export function shadowReach(preset, built) {
+  const L = LIBRARY.lighting[preset.lighting.preset] || LIBRARY.lighting.studio;
+  const [dx, dy, dz] = L.key.dir;
+  return (built.height * Math.hypot(dx, dy)) / dz + 1 + L.key.softness * 1.5;
+}
+
 // Frame extent (mm) of one filmstrip frame, including scale/ring marks and shadow margin
 export function frameExtent(preset, built) {
   if (preset.type === "faceplate") return { w: built.width, h: built.length };
-  const m = preset.export.margin;
+  const m = preset.export.shadow ? Math.max(preset.export.margin, shadowReach(preset, built)) : preset.export.margin;
   const [mx, my] = marksExtent(preset);
   if (preset.type === "slider") {
     return { w: 2 * Math.max(built.width / 2, mx) + 2 * m, h: Math.max(built.length + preset.slider.travel, 2 * my) + 2 * m };

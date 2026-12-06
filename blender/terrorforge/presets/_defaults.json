@@ -133,6 +133,8 @@
     }
   },
   "faceplate": {
+    "format": "custom",
+    "units": 1,
     "widthPx": 800,
     "heightPx": 400,
     "detailScale": 5.0,
@@ -155,7 +157,14 @@
       "inset": 4.0,
       "randomRotation": true,
       "seed": 1
-    }
+    },
+    "rack": {
+      "ears": true,
+      "rackScrews": true,
+      "rackScrewDiameter": 11.0
+    },
+    "grid": 5,
+    "items": []
   },
   "materials": {
     "body": {

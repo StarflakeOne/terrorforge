@@ -1,5 +1,15 @@
 # Release Notes
 
+## 0.4.0
+
+- **Rack formats**: faceplates can be Custom, Rack 19-inch (any image width, 1–12U) or Rack Extension (3770 px wide, 345 px per U, 1–9U); rack formats have rack ears with mounting slots and optional rack screws
+- **Panel layout**: place knobs and sliders (built-in presets or preset files) and free screws on a faceplate; drag them in the layout view with a snap grid, set exact positions, align rows and columns, distribute evenly, mirror screws horizontally, vertically or both; items reaching outside the panel are outlined red
+- **Panel export**: background image (plate, screws, printed scales and tracks), preview image, a filmstrip set per control at the panel's detail scale, `layout.json` with every item's frame position, and `device_2D.lua` for Rack Extensions
+- **Blender**: loads layouts made in TerrorForge Web and renders the same panel files in Cycles with **Render Panel**
+- **Web**: for faceplates the layout view takes the main area and the 3D view moves to the side panel
+- New preset: Rack Extension 2U
+- Fix: shadows were cut off at the frame edge; with shadows on, the frame margin now grows to hold the whole shadow (frames get larger, so raise **Frame width** to keep the control the same size in pixels)
+
 ## 0.3.2
 
 - **Faceplate size in pixels**: Width and Height now set the exported 1x image size exactly (wood sides included); a new Detail scale (px per mm) sets how large screws, edges and wood sides appear, so resizing the plate no longer shrinks its details. Image width is gone, replaced by Width

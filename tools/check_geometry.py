@@ -57,6 +57,13 @@ for (const p of PRESETS) {
         Object.assign(t.faceplate.sides, { enabled: true, height: 5.5 }); t.faceplate.detailScale = 3.3;
         variants.push(buildControl(t));
       }
+    const ITEMS = [{ kind: "screw", x: 120, y: 60, mirror: "both" }, { kind: "screw", x: 400, y: 30, mirror: "vertical" },
+      { kind: "screw", x: 400, y: 200, mirror: "horizontal" }, { kind: "control", x: 300, y: 150 }];
+    for (const format of ["custom", "rack-19", "rack-extension"]) for (const units of [1, 3, 6]) {
+      const t = structuredClone(s);
+      Object.assign(t.faceplate, { format, units, items: ITEMS });
+      variants.push(buildControl(t));
+    }
   }
   out[p.name] = { ...b, extent: frameExtent(s, b), marks, variants };
 }
@@ -136,6 +143,14 @@ def main():
                                                                     "count": count, "randomRotation": True, "seed": 7},
                                                          "sides": {"enabled": True, "height": 5.5}, "detailScale": 3.3}})
                         pv.append(geometry.build_control(t))
+            items = [{"kind": "screw", "x": 120, "y": 60, "mirror": "both"},
+                     {"kind": "screw", "x": 400, "y": 30, "mirror": "vertical"},
+                     {"kind": "screw", "x": 400, "y": 200, "mirror": "horizontal"},
+                     {"kind": "control", "x": 300, "y": 150}]
+            for fmt in ("custom", "rack-19", "rack-extension"):
+                for units in (1, 3, 6):
+                    t = merge(preset, {"faceplate": {"format": fmt, "units": units, "items": items}})
+                    pv.append(geometry.build_control(t))
         same &= close(pv, ref["variants"])
         ok &= same
         print(f'{"OK  " if same else "FAIL"} {preset["name"]:<20} extent + {sum(len(m) for m in pm)} mark primitives')

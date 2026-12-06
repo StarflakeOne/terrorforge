@@ -7,6 +7,7 @@ All units are millimetres, Z is up, and a control is built at value 0.5 orientat
 import math
 
 from .marks import marks_extent
+from .presets import LIBRARY
 
 TAU = math.pi * 2
 SIDE_ROWS = 28
@@ -380,6 +381,26 @@ def screw_positions(a, b, ins, count):
     return pts
 
 
+# ===== Faceplate formats =====
+# Rack formats follow a 19-inch rack: 482.6 mm wide, 44.45 mm per rack unit.
+# Rack Extension images are 3770 px wide and 345 px per rack unit (max 9U).
+RACK_W, RACK_U, RE_WIDTH, RE_UNIT = 482.6, 44.45, 3770, 345
+
+
+def faceplate_normalize(fp):
+    """Faceplate settings with the size fields filled in from the format (rack formats have no wood sides)."""
+    if fp["format"] == "rack-extension":
+        u = clamp(round(fp["units"]), 1, 9)
+        return {**fp, "units": u, "widthPx": RE_WIDTH, "heightPx": RE_UNIT * u, "detailScale": RE_WIDTH / RACK_W,
+                "sides": {**fp["sides"], "enabled": False}}
+    if fp["format"] == "rack-19":
+        u = clamp(round(fp["units"]), 1, 12)
+        w = max(round(fp["widthPx"]), 100)
+        return {**fp, "units": u, "widthPx": w, "heightPx": round(w * RACK_U * u / RACK_W), "detailScale": w / RACK_W,
+                "sides": {**fp["sides"], "enabled": False}}
+    return fp
+
+
 def faceplate_size(fp):
     """Plate size in mm from the image size in pixels: widthPx covers the plate plus both wood sides."""
     ds = max(fp["detailScale"], 0.1)
@@ -387,7 +408,56 @@ def faceplate_size(fp):
     return max(fp["widthPx"] / ds - 2 * sw, 10), max(fp["heightPx"] / ds, 10), sw
 
 
-def build_faceplate(fp):
+def rack_slots(fp, w, h):
+    """Rack mounting slots: x centres 8.75 mm in from each side; 1U one slot per side, 2-4U two, 5U+ three."""
+    k = w / RACK_W
+    unit_h = h / fp["units"]
+    x = w / 2 - 8.75 * k
+    top = h / 2 - 6.35 * (unit_h / RACK_U)
+    ys = [0] if fp["units"] == 1 else [top, 0, -top] if fp["units"] >= 5 else [top, -top]
+    out = []
+    for y in ys:
+        out += [(-x, y), (x, y)]
+    return out, 10 * k, 6.4 * k
+
+
+def stadium_pts(cx, cy, w, h):
+    """Stadium (rounded slot) outline centred at (cx, cy), counter-clockwise."""
+    r = h / 2
+    c = w / 2 - r
+    pts = []
+    for i in range(13):
+        a = -math.pi / 2 + math.pi * i / 12
+        pts.append((cx + c + r * math.cos(a), cy + r * math.sin(a)))
+    for i in range(13):
+        a = math.pi / 2 + math.pi * i / 12
+        pts.append((cx - c + r * math.cos(a), cy + r * math.sin(a)))
+    return pts
+
+
+def free_screw_positions(fp):
+    """Free screws from layout items (pixel positions, optional mirroring) in plate millimetres."""
+    ds = max(fp["detailScale"], 0.1)
+    out = []
+    for it in fp.get("items", []):
+        if it["kind"] != "screw":
+            continue
+        x, y = (it["x"] - fp["widthPx"] / 2) / ds, (fp["heightPx"] / 2 - it["y"]) / ds
+        pts = [(x, y)]
+        mh = it["mirror"] in ("horizontal", "both")
+        mv = it["mirror"] in ("vertical", "both")
+        if mh and abs(x) > 1e-6:
+            pts.append((-x, y))
+        if mv and abs(y) > 1e-6:
+            pts.append((x, -y))
+        if mh and mv and abs(x) > 1e-6 and abs(y) > 1e-6:
+            pts.append((-x, -y))
+        out += pts
+    return out
+
+
+def build_faceplate(fp_in):
+    fp = faceplate_normalize(fp_in)
     plate = new_part("plate")
     w, h, sw = faceplate_size(fp)
     a, b = w / 2, h / 2
@@ -398,14 +468,23 @@ def build_faceplate(fp):
         sides = new_part("sides")
         for sx in (-1, 1):
             add_rounded_box(sides, "wood", sx * (a + sw / 2), 0, sw / 2, b, min(1.5, sw / 2), 0, PLATE_T + rise, 1.0)
-    screws = None
-    if fp["screws"]["enabled"]:
-        screws = new_part("screws")
-        sc = fp["screws"]
-        rnd = make_random(sc["seed"])
+    screws = new_part("screws")
+    sc = fp["screws"]
+    rnd = make_random(sc["seed"])
+
+    def turn():
+        return rnd() * math.pi * 2 if sc["randomRotation"] else 0
+    if sc["enabled"]:
         for x, y in screw_positions(a, b, sc["inset"], sc["count"]):
-            angle = rnd() * math.pi * 2 if sc["randomRotation"] else 0
-            add_screw(screws, x, y, sc["diameter"], sc["style"], sc["head"], angle, PLATE_T)
+            add_screw(screws, x, y, sc["diameter"], sc["style"], sc["head"], turn(), PLATE_T)
+    if fp["format"] != "custom" and fp["rack"]["ears"]:
+        slots, slot_w, slot_h = rack_slots(fp, w, h)
+        for x, y in slots:
+            add_prism(plate, "recess", x, y, stadium_pts(x, y, slot_w, slot_h), PLATE_T - 0.2, PLATE_T + 0.03)
+            if fp["rack"]["rackScrews"]:
+                add_screw(screws, x, y, fp["rack"]["rackScrewDiameter"], sc["style"], sc["head"], turn(), PLATE_T)
+    for x, y in free_screw_positions(fp):
+        add_screw(screws, x, y, sc["diameter"], sc["style"], sc["head"], turn(), PLATE_T)
     parts = [p for p in (plate, sides, screws) if p and p["positions"]]
     return {"parts": parts, "width": w + 2 * sw, "length": h,
             "height": PLATE_T + (rise if sides else 0)}
@@ -418,11 +497,18 @@ def build_control(preset):
     return build_slider(preset["slider"]) if preset["type"] == "slider" else build_knob(preset["knob"])
 
 
+def shadow_reach(preset, built):
+    """How far the key light throws the control's shadow (mm), so the frame margin can hold it."""
+    L = LIBRARY["lighting"].get(preset["lighting"]["preset"], LIBRARY["lighting"]["studio"])
+    dx, dy, dz = L["key"]["dir"]
+    return built["height"] * math.hypot(dx, dy) / dz + 1 + L["key"]["softness"] * 1.5
+
+
 def frame_extent(preset, built):
     """Frame extent (mm) of one filmstrip frame, including scale/ring marks and shadow margin."""
     if preset["type"] == "faceplate":
         return built["width"], built["length"]
-    m = preset["export"]["margin"]
+    m = max(preset["export"]["margin"], shadow_reach(preset, built)) if preset["export"]["shadow"] else preset["export"]["margin"]
     mx, my = marks_extent(preset)
     if preset["type"] == "slider":
         return (2 * max(built["width"] / 2, mx) + 2 * m,

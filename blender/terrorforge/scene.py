@@ -1,5 +1,9 @@
 """Builds the TerrorForge scene content: control mesh, materials, lights, world and cameras."""
+import math
+import re
+
 import bpy
+import numpy as np
 from mathutils import Vector
 
 from . import geometry, marks, marks_raster, presets, props
@@ -12,7 +16,10 @@ CAM_PREVIEW = "TF_Camera_Preview"
 MESH_MATS = props.MAT_SLOTS + ("wood", "screw", "recess")  # material order on every mesh
 MAT_NAMES = {slot: f"TF_{slot.capitalize()}" for slot in MESH_MATS}
 MARKS = "TF_Marks"
-KEEP = {"TF_Panel", MARKS}  # helper meshes that are not part of the control
+PRINT, GLOW = "TF_Panel_Print", "TF_Panel_Glow"  # faceplate layout marks: printed (lit) and glowing
+ITEM = "TF_Item_"  # prefix of objects, meshes and materials of controls placed on a faceplate
+KEEP = {"TF_Panel", MARKS, PRINT, GLOW}  # helper meshes that are not part of the control
+PANEL_PREVIEW_PX = 2048
 MARKS_PREVIEW_PX = 512
 _extent = {"w": 0.0, "h": 0.0}  # frame extent (mm) of the last build
 
@@ -48,8 +55,9 @@ def _track(ob, target):
 
 
 # ===== Materials =====
-def _material(slot, m):
-    mat = bpy.data.materials.get(MAT_NAMES[slot]) or bpy.data.materials.new(MAT_NAMES[slot])
+def _material(slot, m, name=None):
+    name = name or MAT_NAMES[slot]
+    mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
     mat.use_nodes = True
     nt = mat.node_tree
     nt.nodes.clear()
@@ -188,8 +196,10 @@ def _panel_material(color):
 
 
 # ===== Mesh =====
-def _mesh(part):
-    me = bpy.data.meshes.new(f"TF_{part['name']}")
+def _mesh(part, names=None, mesh_name=None):
+    """Mesh from a geometry part; names maps material slots to material names (default: the TF_ materials)."""
+    names = names or MAT_NAMES
+    me = bpy.data.meshes.new(mesh_name or f"TF_{part['name']}")
     pos = part["positions"]
     verts = [(pos[i] * MM, pos[i + 1] * MM, pos[i + 2] * MM) for i in range(0, len(pos), 3)]
     faces, mats = [], []
@@ -200,7 +210,7 @@ def _mesh(part):
             mats.append(order.index(mat))
     me.from_pydata(verts, [], faces)
     for slot in order:
-        me.materials.append(bpy.data.materials.get(MAT_NAMES[slot]))
+        me.materials.append(bpy.data.materials.get(names[slot]))
     me.polygons.foreach_set("material_index", mats)
     me.polygons.foreach_set("use_smooth", [True] * len(faces))
     me.update()
@@ -253,6 +263,9 @@ def current_preset(context):
 
 def rebuild(context):
     p = current_preset(context)
+    if p["type"] == "faceplate":
+        p["faceplate"] = geometry.faceplate_normalize(p["faceplate"])
+        props.sync_normalized(context.scene.terrorforge, p["faceplate"])
     col = _collection(context)
     for slot in props.MAT_SLOTS:
         _material(slot, p["materials"][slot])
@@ -284,6 +297,15 @@ def rebuild(context):
     _extent["w"], _extent["h"] = ext_w, ext_h
     size = max(ext_w, ext_h) * MM
     _marks_plane(col)
+    build_items(col, p)
+    if plate:
+        _panel_plane(col, PRINT, (geometry.PLATE_T + 0.01) * MM, False)
+        _panel_plane(col, GLOW, (geometry.PLATE_T + 0.02) * MM, True)
+    else:
+        for name in (PRINT, GLOW):
+            ob = bpy.data.objects.get(name)
+            if ob:
+                ob.hide_viewport = ob.hide_render = True
     rig.empty_display_size = max(built["width"], built["length"]) * MM * 0.6
 
     # panel / shadow catcher
@@ -338,6 +360,173 @@ def apply_value(context):
     rig.rotation_euler = (0, 0, rot)
     rig.location = (0, y * MM, 0)
     update_marks_preview(p, context.scene.terrorforge.value)
+    if p["type"] == "faceplate":
+        update_panel_planes(p, PANEL_PREVIEW_PX)
+
+
+# ===== Faceplate layout: controls placed on the plate =====
+def item_slug(name):
+    return re.sub(r"[^a-z0-9]+", "-", (name or "item").lower()).strip("-") or "item"
+
+
+def control_items(p):
+    """Control items of a faceplate, sorted by name, with their full preset and built geometry."""
+    if p["type"] != "faceplate":
+        return []
+    out = []
+    for it in sorted(p["faceplate"].get("items", []), key=lambda i: i["name"].lower()):
+        if it["kind"] != "control":
+            continue
+        ip = presets.merge(presets.DEFAULTS, presets.migrate(dict(it["preset"])))
+        out.append((it, ip, geometry.build_control(ip)))
+    return out
+
+
+def _remove_items():
+    for ob in [o for o in bpy.data.objects if o.name.startswith(ITEM)]:
+        me = ob.data if ob.type == "MESH" else None
+        bpy.data.objects.remove(ob)
+        if me is not None and me.users == 0:
+            bpy.data.meshes.remove(me)
+    for mat in [m for m in bpy.data.materials if m.name.startswith(ITEM) and m.users == 0]:
+        bpy.data.materials.remove(mat)
+
+
+def build_items(col, p):
+    """Objects for every control item: an empty at the item position, a spin empty for its value, the meshes."""
+    _remove_items()
+    if p["type"] != "faceplate":
+        return
+    fp = geometry.faceplate_normalize(p["faceplate"])
+    ds = fp["detailScale"]
+    for it, ip, ib in control_items(p):
+        tag = ITEM + item_slug(it["name"])
+        names = dict(MAT_NAMES)
+        for slot in ("body", "insert", "skirt", "indicator"):
+            names[slot] = f"{tag}_{slot.capitalize()}"
+            _material(slot, ip["materials"][slot], names[slot])
+        root = _object(col, tag, None)
+        root.empty_display_type = "PLAIN_AXES"
+        root.empty_display_size = 0.005
+        root.location = ((it["x"] - fp["widthPx"] / 2) / ds * MM, (fp["heightPx"] / 2 - it["y"]) / ds * MM,
+                         geometry.PLATE_T * MM)
+        spin = _object(col, tag + "_Spin", None)
+        spin.empty_display_size = 0.003
+        spin.parent = root
+        rot, y = geometry.value_transform(ip, it["value"])
+        spin.rotation_euler = (0, 0, rot)
+        spin.location = (0, y * MM, 0)
+        for part in ib["parts"]:
+            ob = _object(col, f"{tag}_{part['name'].capitalize()}", _mesh(part, names, f"{tag}_{part['name']}"))
+            ob.parent = spin
+
+
+def set_items_visible(visible):
+    for ob in bpy.data.objects:
+        if ob.name.startswith(ITEM):
+            ob.hide_render = not visible
+
+
+def panel_marks(p, w, h, mode):
+    """Straight-alpha RGBA (rows top-down) of the marks of every control item on a w x h panel image.
+    mode "print": printed marks only; "preview": printed marks + value rings/lights; "glow": lit parts + glow."""
+    fp = geometry.faceplate_normalize(p["faceplate"])
+    out = np.zeros((h, w, 4), np.float32)
+    k = w / fp["widthPx"]
+    s = fp["detailScale"] * k  # pixels per mm
+    for it, ip, ib in control_items(p):
+        ew, eh = geometry.frame_extent(ip, ib)
+        iw, ih = int(math.ceil(ew * s)) + 2, int(math.ceil(eh * s)) + 2
+        cx, cy = it["x"] * k, it["y"] * k
+        x0, y0 = int(math.floor(cx - iw / 2)), int(math.floor(cy - ih / 2))
+        buf = marks_raster.new_buffer(iw, ih)
+        lx, ly = cx - x0, cy - y0  # exact centre inside the item buffer
+        if mode in ("print", "preview"):
+            marks_raster.draw_layer(buf, marks.build_track(ip), s, lx, ly)
+            marks_raster.draw_layer(buf, marks.build_scale(ip), s, lx, ly)
+        if mode == "preview":
+            marks_raster.draw_layer(buf, marks.build_ring(ip, it["value"]), s, lx, ly)
+        if mode == "glow":
+            lit = [q for q in marks.build_ring(ip, it["value"]) if q["lit"]]
+            marks_raster.draw_layer(buf, lit, s, lx, ly, marks.glow_for(ip))
+        img = marks_raster.straight(buf).astype(np.float32)
+        # composite into the panel, clipped to its edges
+        ax0, ay0, ax1, ay1 = max(x0, 0), max(y0, 0), min(x0 + iw, w), min(y0 + ih, h)
+        if ax0 >= ax1 or ay0 >= ay1:
+            continue
+        src = img[ay0 - y0:ay1 - y0, ax0 - x0:ax1 - x0]
+        out[ay0:ay1, ax0:ax1] = marks_raster.over(src, out[ay0:ay1, ax0:ax1])
+    return out
+
+
+def _panel_plane(col, name, z, glow):
+    me = bpy.data.meshes.get(name)
+    if me is None:
+        me = bpy.data.meshes.new(name)
+        me.from_pydata([(-0.5, -0.5, 0), (0.5, -0.5, 0), (0.5, 0.5, 0), (-0.5, 0.5, 0)], [], [(0, 1, 2, 3)])
+        uv = me.uv_layers.new()
+        for loop, co in zip(uv.data, ((0, 0), (1, 0), (1, 1), (0, 1))):
+            loop.uv = co
+    ob = _object(col, name, me)
+    ob.location = (0, 0, z)
+    ob.scale = (_extent["w"] * MM, _extent["h"] * MM, 1)
+    if hasattr(ob, "visible_shadow"):
+        ob.visible_shadow = False
+    mat = bpy.data.materials.get(name)
+    if mat is None:
+        mat = bpy.data.materials.new(name)
+        mat.use_nodes = True
+        nt = mat.node_tree
+        nt.nodes.clear()
+        out = nt.nodes.new("ShaderNodeOutputMaterial")
+        mix = nt.nodes.new("ShaderNodeMixShader")
+        tr = nt.nodes.new("ShaderNodeBsdfTransparent")
+        tex = nt.nodes.new("ShaderNodeTexImage")
+        tex.name = "Marks"
+        if glow:
+            sh = nt.nodes.new("ShaderNodeEmission")
+            sh.inputs["Strength"].default_value = 1.5
+            nt.links.new(tex.outputs["Color"], sh.inputs["Color"])
+            nt.links.new(sh.outputs["Emission"], mix.inputs[2])
+        else:
+            sh = nt.nodes.new("ShaderNodeBsdfPrincipled")
+            sh.inputs["Roughness"].default_value = 0.6
+            nt.links.new(tex.outputs["Color"], sh.inputs["Base Color"])
+            nt.links.new(sh.outputs["BSDF"], mix.inputs[2])
+        for i, n in enumerate((tex, sh, tr, mix, out)):
+            n.location = (i * 220 - 600, 0)
+        nt.links.new(tex.outputs["Alpha"], mix.inputs["Fac"])
+        nt.links.new(tr.outputs["BSDF"], mix.inputs[1])
+        nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
+        if hasattr(mat, "surface_render_method"):
+            mat.surface_render_method = "BLENDED"
+    if not me.materials:
+        me.materials.append(mat)
+    return ob
+
+
+def update_panel_planes(p, width_px):
+    """Paint the print and glow planes of a faceplate layout at width_px (aspect of the panel)."""
+    show = bool(control_items(p))
+    for name in (PRINT, GLOW):
+        ob = bpy.data.objects.get(name)
+        if ob:
+            ob.hide_viewport = ob.hide_render = not show
+    if not show:
+        return
+    fp = geometry.faceplate_normalize(p["faceplate"])
+    w = int(width_px)
+    h = max(1, round(w * fp["heightPx"] / fp["widthPx"]))
+    for name, mode in ((PRINT, "preview"), (GLOW, "glow")):
+        img = bpy.data.images.get(name)
+        if img is None or tuple(img.size) != (w, h):
+            if img:
+                bpy.data.images.remove(img)
+            img = bpy.data.images.new(name, w, h, alpha=True)
+            img.alpha_mode = "STRAIGHT"
+        img.pixels.foreach_set(panel_marks(p, w, h, mode)[::-1].ravel())
+        img.update()
+        bpy.data.materials[name].node_tree.nodes["Marks"].image = img
 
 
 # ===== Marks preview (viewport only; marks are exported as separate 2D layers) =====
@@ -434,7 +623,7 @@ def update_marks_preview(p, value):
 
 def frame_sizes(p, built):
     if p["type"] == "faceplate":
-        fp = p["faceplate"]
+        fp = geometry.faceplate_normalize(p["faceplate"])
         return [{"scale": s, "w": round(fp["widthPx"] * s), "h": round(fp["heightPx"] * s)} for s in p["export"]["scales"]]
     ext_w, ext_h = geometry.frame_extent(p, built)
     out = []

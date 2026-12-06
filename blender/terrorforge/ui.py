@@ -70,8 +70,9 @@ class TF_OT_render_filmstrip(bpy.types.Operator):
     bl_description = "Render all frames with Cycles and write filmstrips, manifest and preset"
 
     def execute(self, context):
-        folder = render.render_filmstrip(context)
-        self.report({"INFO"}, f"Filmstrip written to {folder}")
+        p = props.to_preset(context.scene.terrorforge)
+        folder = render.render_panel(context) if render.has_layout(p) else render.render_filmstrip(context)["folder"]
+        self.report({"INFO"}, f"Files written to {folder}")
         return {"FINISHED"}
 
 
@@ -131,13 +132,27 @@ class TF_PT_main(bpy.types.Panel):
         knob = p.type == "knob"
         plate = p.type == "faceplate"
         if plate:
+            fmt = p.faceplate__format
             c = _section(lay, ui, "shape", "Shape")
             if c:
-                _fields(c, p, ("faceplate.widthPx", "faceplate.heightPx", "faceplate.detailScale",
-                               "faceplate.cornerRadius", "faceplate.bevel", "faceplate.finish"))
-            c = _section(lay, ui, "sides", "Wood Sides", toggle="faceplate.sides.enabled")
-            if c:
-                _fields(c, p, ("faceplate.sides.width", "faceplate.sides.height", "faceplate.sides.wood"))
+                _fields(c, p, ("faceplate.format",))
+                if fmt != "custom":
+                    _fields(c, p, ("faceplate.units",))
+                if fmt != "rack-extension":
+                    _fields(c, p, ("faceplate.widthPx",))
+                if fmt == "custom":
+                    _fields(c, p, ("faceplate.heightPx", "faceplate.detailScale"))
+                _fields(c, p, ("faceplate.cornerRadius", "faceplate.bevel", "faceplate.finish"))
+            if fmt != "custom":
+                c = _section(lay, ui, "rack", "Rack Ears", toggle="faceplate.rack.ears")
+                if c:
+                    _fields(c, p, ("faceplate.rack.rackScrews",))
+                    if p.faceplate__rack__rackScrews:
+                        _fields(c, p, ("faceplate.rack.rackScrewDiameter",))
+            else:
+                c = _section(lay, ui, "sides", "Wood Sides", toggle="faceplate.sides.enabled")
+                if c:
+                    _fields(c, p, ("faceplate.sides.width", "faceplate.sides.height", "faceplate.sides.wood"))
             c = _section(lay, ui, "screws", "Screws", toggle="faceplate.screws.enabled")
             if c:
                 _fields(c, p, ("faceplate.screws.count", "faceplate.screws.style", "faceplate.screws.head",
@@ -213,6 +228,17 @@ class TF_PT_main(bpy.types.Panel):
                                "slider.light.onColor", "slider.light.offColor", "slider.light.offOpacity",
                                "slider.light.glow"))
 
+        if plate:
+            c = _section(lay, ui, "layout", "Layout")
+            if c:
+                items = sorted(json.loads(p.faceplate_items or "[]"), key=lambda i: i["name"].lower())
+                if not items:
+                    c.label(text="No items yet")
+                for it in items:
+                    kind = "Screw" if it["kind"] == "screw" else it["preset"]["type"].capitalize()
+                    c.label(text=f'{it["name"]}  ·  {kind}  ·  {it["x"]}, {it["y"]} px',
+                            icon="DOT" if it["kind"] == "screw" else "MESH_CYLINDER")
+                c.label(text="Edit the layout in TerrorForge Web, then Load… here", icon="INFO")
         c = _section(lay, ui, "materials", "Materials")
         if c and plate:
             _material(c, p, "plate", "Plate")
@@ -249,8 +275,8 @@ class TF_PT_main(bpy.types.Panel):
         row = lay.row(align=True)
         row.scale_y = 1.4
         row.operator("terrorforge.rebuild", icon="MESH_CYLINDER")
-        row.operator("terrorforge.render_filmstrip", icon="RENDER_ANIMATION",
-                     text="Render Image" if plate else "Render Filmstrip")
+        label = ("Render Panel" if render.has_layout(props.to_preset(p)) else "Render Image") if plate else "Render Filmstrip"
+        row.operator("terrorforge.render_filmstrip", icon="RENDER_ANIMATION", text=label)
 
 
 class TF_UIState(bpy.types.PropertyGroup):
@@ -261,6 +287,8 @@ class TF_UIState(bpy.types.PropertyGroup):
     top: bpy.props.BoolProperty(default=True)
     indicator: bpy.props.BoolProperty(default=True)
     sides: bpy.props.BoolProperty(default=True)
+    rack: bpy.props.BoolProperty(default=True)
+    layout: bpy.props.BoolProperty(default=True)
     screws: bpy.props.BoolProperty(default=True)
     track: bpy.props.BoolProperty(default=True)
     scale: bpy.props.BoolProperty(default=True)

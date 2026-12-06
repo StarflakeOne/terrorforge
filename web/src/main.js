@@ -2,10 +2,11 @@
 
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { buildControl, frameExtent, valueTransform } from "./geometry.js";
+import { PLATE_T, buildControl, faceplateNormalize, frameExtent, valueTransform } from "./geometry.js";
 import { buildRing, buildScale, buildTrack, glowFor } from "./marks.js";
 import { drawLayer } from "./marksCanvas.js";
 import { DEFAULTS, LIBRARY, PRESETS, VERSION } from "./presets.js";
+import { align, deviceLua, distribute, layoutJSON, slugify, snap, sortedItems, uniqueName } from "./layout.js";
 import { makeZip } from "./zip.js";
 
 // ===== Preset state =====
@@ -170,6 +171,8 @@ function makeView(canvas, opts) {
   scene.environment = pmrem.fromScene(studioEnvironment(), 0.02).texture;
   const spin = new THREE.Group();
   scene.add(spin);
+  const items = new THREE.Group(); // controls placed on a faceplate
+  scene.add(items);
   const panelMat = opts.export
     ? new THREE.ShadowMaterial({ opacity: 0.5 })
     : new THREE.MeshStandardMaterial({ metalness: 0.6, roughness: 0.45 });
@@ -183,7 +186,7 @@ function makeView(canvas, opts) {
   key.shadow.normalBias = 0.02;
   const fill = new THREE.DirectionalLight(0xffffff, 0.3);
   scene.add(key, key.target, fill, fill.target);
-  return { renderer, scene, spin, panel, panelMat, key, fill, meshes: [] };
+  return { renderer, scene, spin, items, panel, panelMat, key, fill, meshes: [] };
 }
 
 const views = {
@@ -201,10 +204,8 @@ topCam.position.set(0, 0, 300);
 topCam.lookAt(0, 0, 0);
 
 let built = null;
-function rebuild() {
-  syncMaterials();
-  built = buildControl(state);
-  const geos = built.parts.map(part => {
+function partGeometries(parts) {
+  return parts.map(part => {
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(part.positions, 3));
     // planar UVs (texture repeats every 100 mm) for the procedural textures
@@ -220,6 +221,13 @@ function rebuild() {
     g.computeVertexNormals();
     return g;
   });
+}
+
+function rebuild() {
+  if (PLATE(state)) Object.assign(state.faceplate, faceplateNormalize(state.faceplate));
+  syncMaterials();
+  built = buildControl(state);
+  const geos = partGeometries(built.parts);
   const matList = MAT_SLOTS.map(s => mats[s]);
   for (const v of Object.values(views)) {
     v.meshes.forEach(m => { v.spin.remove(m); m.geometry.dispose(); });
@@ -231,9 +239,68 @@ function rebuild() {
       return m;
     });
   }
+  rebuildItems();
   applyLighting();
   applyValue();
   updateInfo();
+}
+
+// ===== Faceplate layout items =====
+const itemPreset = it => merge(DEFAULTS, it.preset);
+let itemCache = []; // [{item, preset, built, mats}] for the control items on the current faceplate
+
+function materialSet(preset) {
+  const set = {};
+  for (const slot of MAT_SLOTS) {
+    const m = preset.materials[slot];
+    if (!EDITABLE.includes(slot) || slot === "plate") { set[slot] = mats[slot]; continue; }
+    const mm = new THREE.MeshPhysicalMaterial({ metalness: m.metallic, roughness: m.roughness, clearcoat: m.coat, clearcoatRoughness: 0.08 });
+    mm.color.setRGB(...m.color);
+    set[slot] = mm;
+  }
+  return MAT_SLOTS.map(s => set[s]);
+}
+
+// Item centre (panel pixels at 1x) to plate millimetres
+function itemMM(it) {
+  const fp = state.faceplate, ds = fp.detailScale;
+  return [(it.x - fp.widthPx / 2) / ds, (fp.heightPx / 2 - it.y) / ds];
+}
+
+function rebuildItems() {
+  for (const v of Object.values(views)) {
+    for (const g of [...v.items.children]) {
+      g.traverse(o => { if (o.isMesh) o.geometry.dispose(); });
+      v.items.remove(g);
+    }
+  }
+  for (const c of itemCache) c.mats.forEach(m => { if (!Object.values(mats).includes(m)) m.dispose(); });
+  itemCache = [];
+  if (!PLATE(state)) return;
+  for (const it of state.faceplate.items) {
+    if (it.kind !== "control") continue;
+    const preset = itemPreset(it);
+    const b = buildControl(preset);
+    const geos = partGeometries(b.parts);
+    const list = materialSet(preset);
+    itemCache.push({ item: it, preset, built: b, mats: list });
+    const [x, y] = itemMM(it);
+    const t = valueTransform(preset, it.value);
+    for (const v of Object.values(views)) {
+      const group = new THREE.Group();
+      group.position.set(x, y, PLATE_T);
+      const spin = new THREE.Group();
+      spin.rotation.z = t.rot;
+      spin.position.y = t.y;
+      for (const g of geos) {
+        const m = new THREE.Mesh(v === views.orbit ? g : g.clone(), list);
+        m.castShadow = m.receiveShadow = true;
+        spin.add(m);
+      }
+      group.add(spin);
+      v.items.add(group);
+    }
+  }
 }
 
 function applyLighting() {
@@ -264,14 +331,19 @@ function applyLighting() {
   frameOrbit(hasMarks() || plate ? size : Math.max(built.width, built.length, built.height) * 1.6);
 }
 
-// Keep the orbit view direction but move the camera when the subject size changes a lot
-let framedSize = 0;
+// Keep the orbit view direction but move the camera when the subject size or view shape changes a lot
+let framedSize = 0, framedAspect = 0;
 function frameOrbit(size) {
   controls.target.set(0, 0, built.height * 0.4);
-  if (framedSize && Math.abs(size - framedSize) / framedSize < 0.25) return;
+  const aspect = orbitCam.aspect;
+  if (framedSize && Math.abs(size - framedSize) / framedSize < 0.25 && Math.abs(aspect - framedAspect) / framedAspect < 0.25) return;
   framedSize = size;
+  framedAspect = aspect;
+  // far enough for the subject to fit both the height and the width of the view
+  const tanV = Math.tan((orbitCam.fov * Math.PI) / 360), fit = Math.max(1, 1 / aspect);
+  const dist = Math.max((size * 0.62 * fit) / tanV, 110);
   const dir = orbitCam.position.clone().sub(controls.target).normalize();
-  orbitCam.position.copy(controls.target).addScaledVector(dir, Math.max(size * 3.4, 110));
+  orbitCam.position.copy(controls.target).addScaledVector(dir, dist);
   orbitCam.far = size * 40;
   orbitCam.near = size / 100;
   orbitCam.updateProjectionMatrix();
@@ -302,22 +374,31 @@ function paintMarks(ctx, v, layers = ["track", "scale", "ring"]) {
 }
 
 const marksTop = document.getElementById("viewTopMarks");
-// 3D view: printed marks on a lit plane (gets shadows), lit LEDs/lights + glow on an emissive plane above it
-function decalLayer(material, z) {
+// 3D views: printed marks on a lit plane (gets shadows), lit LEDs/lights + glow on an emissive plane above it.
+// One canvas pair is shared; each view has its own planes using it.
+function decalCanvas() {
   const canvas = Object.assign(document.createElement("canvas"), { width: 1024, height: 1024 });
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
-  material.map = tex;
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
-  mesh.position.z = z;
-  views.orbit.scene.add(mesh);
-  return { canvas, tex, mesh };
+  return { canvas, textures: [] };
 }
-const decalPrint = decalLayer(new THREE.MeshStandardMaterial({ transparent: true, depthWrite: false, roughness: 0.6, metalness: 0 }), 0.01);
-decalPrint.mesh.receiveShadow = true;
-const decalGlow = decalLayer(new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false,
-  blending: THREE.AdditiveBlending }), 0.02);
+const decalPrint = decalCanvas(), decalGlow = decalCanvas();
+const decalMeshes = [];
+for (const v of Object.values(views)) {
+  for (const [d, material, dz] of [
+    [decalPrint, new THREE.MeshStandardMaterial({ transparent: true, depthWrite: false, roughness: 0.6, metalness: 0 }), 0.01],
+    [decalGlow, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false, blending: THREE.AdditiveBlending }), 0.02],
+  ]) {
+    const tex = new THREE.CanvasTexture(d.canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    material.map = tex;
+    d.textures.push(tex);
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
+    mesh.receiveShadow = d === decalPrint;
+    mesh.userData = { view: v, dz };
+    v.scene.add(mesh);
+    decalMeshes.push(mesh);
+  }
+}
 
 // Only the lit primitives of the value ring/light, with their glow
 function paintGlow(ctx, v) {
@@ -327,45 +408,174 @@ function paintGlow(ctx, v) {
   drawLayer(ctx, buildRing(state, v).filter(p => p.lit), s, w / 2, h / 2, glowFor(state));
 }
 
+// Marks of every control item on a faceplate. mode "preview": printed marks + value rings/lights;
+// "background": printed marks only (the rings and lights are exported as their own filmstrips)
+function paintPanel(printCtx, glowCtx, mode) {
+  const { width: w, height: h } = printCtx.canvas;
+  printCtx.clearRect(0, 0, w, h);
+  if (glowCtx) glowCtx.clearRect(0, 0, w, h);
+  const fp = state.faceplate, k = w / fp.widthPx, s = fp.detailScale * k;
+  for (const c of itemCache) {
+    const cx = c.item.x * k, cy = c.item.y * k, p = c.preset;
+    drawLayer(printCtx, buildTrack(p), s, cx, cy, null);
+    drawLayer(printCtx, buildScale(p), s, cx, cy, null);
+    if (mode !== "preview") continue;
+    drawLayer(printCtx, buildRing(p, c.item.value), s, cx, cy, null);
+    if (glowCtx) drawLayer(glowCtx, buildRing(p, c.item.value).filter(q => q.lit), s, cx, cy, glowFor(p));
+  }
+}
+
+const panelHasMarks = () => PLATE(state) && itemCache.length > 0;
+
 function drawMarks() {
   if (!built) return;
-  paintMarks(marksTop.getContext("2d"), value);
-  const show = hasMarks();
-  decalPrint.mesh.visible = decalGlow.mesh.visible = show;
+  const plate = PLATE(state);
+  if (plate) marksTop.getContext("2d").clearRect(0, 0, marksTop.width, marksTop.height);
+  else paintMarks(marksTop.getContext("2d"), value);
+  const show = plate ? panelHasMarks() : hasMarks();
+  // controls: planes in the 3D view only (the filmstrip view draws marks in 2D); faceplates: both views
+  for (const m of decalMeshes) m.visible = show && (plate || m.userData.view === views.orbit);
+  drawOverlay();
   if (!show) return;
   const ext = frameExtent(state, built);
+  const base = plate ? 2048 : 1024;
   for (const d of [decalPrint, decalGlow]) {
     // keep the canvas aspect equal to the frame so marks are not stretched
-    const hpx = Math.max(1, Math.round((1024 * ext.h) / ext.w));
-    if (d.canvas.height !== hpx) { d.canvas.height = hpx; d.tex.dispose(); }
-    d.mesh.scale.set(ext.w, ext.h, 1);
+    const hpx = Math.max(1, Math.round((base * ext.h) / ext.w));
+    if (d.canvas.width !== base || d.canvas.height !== hpx) {
+      d.canvas.width = base;
+      d.canvas.height = hpx;
+      d.textures.forEach(t => t.dispose());
+    }
   }
-  paintMarks(decalPrint.canvas.getContext("2d"), value);
-  paintGlow(decalGlow.canvas.getContext("2d"), value);
-  decalPrint.tex.needsUpdate = decalGlow.tex.needsUpdate = true;
+  for (const m of decalMeshes) {
+    m.scale.set(ext.w, ext.h, 1);
+    m.position.z = (plate ? PLATE_T : 0) + m.userData.dz;
+  }
+  if (plate) paintPanel(decalPrint.canvas.getContext("2d"), decalGlow.canvas.getContext("2d"), "preview");
+  else {
+    paintMarks(decalPrint.canvas.getContext("2d"), value);
+    paintGlow(decalGlow.canvas.getContext("2d"), value);
+  }
+  for (const d of [decalPrint, decalGlow]) d.textures.forEach(t => { t.needsUpdate = true; });
 }
+
+// ===== Layout overlay (filmstrip view of a faceplate): selection outlines and dragging =====
+const overlayTop = document.getElementById("viewTopOverlay");
+let selected = null; // name of the selected layout item
+const checked = new Set(); // names ticked for align/distribute
+
+// Item outline in panel pixels at 1x: [x, y, w, h] for controls, [x, y, r] for screws
+function itemBounds(it) {
+  const fp = state.faceplate;
+  if (it.kind === "screw") return { x: it.x, y: it.y, r: (fp.screws.diameter * fp.detailScale) / 2 + 3 };
+  const c = itemCache.find(c => c.item === it);
+  const ext = c ? frameExtent(c.preset, c.built) : { w: 10, h: 10 };
+  const w = ext.w * fp.detailScale, h = ext.h * fp.detailScale;
+  return { x: it.x - w / 2, y: it.y - h / 2, w, h };
+}
+
+function drawOverlay() {
+  const ctx = overlayTop.getContext("2d");
+  ctx.clearRect(0, 0, overlayTop.width, overlayTop.height);
+  if (!PLATE(state)) return;
+  const fp = state.faceplate, k = overlayTop.width / fp.widthPx;
+  ctx.lineWidth = Math.max(1, devicePixelRatio);
+  for (const it of fp.items) {
+    const sel = it.name === selected, b = itemBounds(it);
+    // red: the item's frame reaches outside the panel
+    const out = it.kind === "screw" ? b.x - b.r < 0 || b.y - b.r < 0 || b.x + b.r > fp.widthPx || b.y + b.r > fp.heightPx
+      : b.x < 0 || b.y < 0 || b.x + b.w > fp.widthPx || b.y + b.h > fp.heightPx;
+    ctx.strokeStyle = out ? "#ff3b3b" : sel ? "#ff7a1a" : checked.has(it.name) ? "rgba(255,170,90,.9)" : "rgba(255,255,255,.45)";
+    ctx.setLineDash(sel ? [] : [4 * devicePixelRatio, 3 * devicePixelRatio]);
+    ctx.beginPath();
+    if (it.kind === "screw") ctx.arc(b.x * k, b.y * k, b.r * k, 0, Math.PI * 2);
+    else ctx.rect(b.x * k, b.y * k, b.w * k, b.h * k);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+}
+
+function hitItem(px, py) {
+  const items = state.faceplate.items;
+  for (let i = items.length - 1; i >= 0; i--) {
+    const it = items[i], b = itemBounds(it);
+    if (it.kind === "screw" ? Math.hypot(px - b.x, py - b.y) <= b.r * 1.5 : px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) return it;
+  }
+  return null;
+}
+
+let drag = null;
+const panelPoint = e => {
+  const r = overlayTop.getBoundingClientRect(), fp = state.faceplate;
+  return [((e.clientX - r.left) / r.width) * fp.widthPx, ((e.clientY - r.top) / r.height) * fp.heightPx];
+};
+overlayTop.addEventListener("pointerdown", e => {
+  if (!PLATE(state)) return;
+  const [px, py] = panelPoint(e);
+  const it = hitItem(px, py);
+  selected = it ? it.name : null;
+  if (it) {
+    drag = { it, dx: px - it.x, dy: py - it.y };
+    overlayTop.setPointerCapture(e.pointerId);
+  }
+  buildSidebar();
+});
+overlayTop.addEventListener("pointermove", e => {
+  if (!drag) return;
+  const fp = state.faceplate, [px, py] = panelPoint(e);
+  const x = Math.min(fp.widthPx, Math.max(0, snap(px - drag.dx, fp.grid)));
+  const y = Math.min(fp.heightPx, Math.max(0, snap(py - drag.dy, fp.grid)));
+  if (x === drag.it.x && y === drag.it.y) return;
+  drag.it.x = x;
+  drag.it.y = y;
+  changed();
+});
+overlayTop.addEventListener("pointerup", () => {
+  if (!drag) return;
+  drag = null;
+  buildSidebar();
+});
 
 // ===== Render loop =====
 const viewTopWrap = document.getElementById("viewTopWrap");
+// Faceplates edit their layout in the main area: swap the layout view and the 3D view
+function placeViews() {
+  const plate = PLATE(state);
+  const wrap3d = $("view3dWrap"), wrapTop = $("viewTopWrap");
+  const want = plate ? [wrapTop, wrap3d] : [wrap3d, wrapTop];
+  if (want[0].parentElement !== $("viewport")) {
+    $("viewport").append(want[0]);
+    $("sideTitle").after(want[1]);
+  }
+  $("sideTitle").textContent = plate ? "3D View" : "Filmstrip View";
+  $("valueRow").hidden = plate;
+}
+
 function resize() {
-  const c = views.orbit.renderer.domElement.parentElement;
+  placeViews();
+  const c = $("view3dWrap");
   views.orbit.renderer.setPixelRatio(devicePixelRatio);
   views.orbit.renderer.setSize(c.clientWidth, c.clientHeight, false);
   orbitCam.aspect = c.clientWidth / c.clientHeight;
   orbitCam.updateProjectionMatrix();
+  if (built) applyLighting();
   sizeTopView();
 }
 function sizeTopView() {
   if (!built) return;
+  placeViews();
   const ext = frameExtent(state, built);
   const maxW = viewTopWrap.clientWidth - 24, maxH = viewTopWrap.clientHeight - 24;
   const s = Math.min(maxW / ext.w, maxH / ext.h);
   const w = Math.round(ext.w * s), h = Math.round(ext.h * s);
   views.top.renderer.setPixelRatio(devicePixelRatio);
   views.top.renderer.setSize(w, h);
-  marksTop.width = Math.round(w * devicePixelRatio);
-  marksTop.height = Math.round(h * devicePixelRatio);
-  Object.assign(marksTop.style, { width: w + "px", height: h + "px" });
+  for (const c of [marksTop, overlayTop]) {
+    c.width = Math.round(w * devicePixelRatio);
+    c.height = Math.round(h * devicePixelRatio);
+    Object.assign(c.style, { width: w + "px", height: h + "px" });
+  }
   drawMarks();
 }
 addEventListener("resize", resize);
@@ -386,13 +596,18 @@ const CONTROL = p => p.type !== "faceplate";
 // [path, label, min, max, step, unit]
 const SECTIONS = [
   { title: "Shape", when: PLATE, fields: [
-    ["faceplate.widthPx", "Width", 100, 8000, 1, "px"],
-    ["faceplate.heightPx", "Height", 50, 8000, 1, "px"],
-    ["faceplate.detailScale", "Detail scale", 0.5, 20, 0.05, "px/mm"],
+    ["faceplate.format", "Format", [["custom", "Custom"], ["rack-19", "Rack 19-inch"], ["rack-extension", "Rack Extension"]]],
+    ["faceplate.units", "Rack units", 1, 12, 1, "U", p => p.faceplate.format !== "custom"],
+    ["faceplate.widthPx", "Width", 100, 8000, 1, "px", p => p.faceplate.format !== "rack-extension"],
+    ["faceplate.heightPx", "Height", 50, 8000, 1, "px", p => p.faceplate.format === "custom"],
+    ["faceplate.detailScale", "Detail scale", 0.5, 20, 0.05, "px/mm", p => p.faceplate.format === "custom"],
     ["faceplate.cornerRadius", "Corner radius", 0, 20, 0.1, "mm"],
     ["faceplate.bevel", "Edge rounding", 0, 1.8, 0.05, "mm"],
     ["faceplate.finish", "Finish", [["brushed", "Brushed"], ["grain", "Grain"], ["smooth", "Smooth"]]]] },
-  { title: "Wood Sides", when: PLATE, toggle: "faceplate.sides.enabled", fields: [
+  { title: "Rack Ears", when: p => PLATE(p) && p.faceplate.format !== "custom", toggle: "faceplate.rack.ears", fields: [
+    ["faceplate.rack.rackScrews", "Rack screws", "check"],
+    ["faceplate.rack.rackScrewDiameter", "Screw diameter", 4, 20, 0.1, "mm", p => p.faceplate.rack.rackScrews]] },
+  { title: "Wood Sides", when: p => PLATE(p) && p.faceplate.format === "custom", toggle: "faceplate.sides.enabled", fields: [
     ["faceplate.sides.width", "Width", 2, 60, 0.5, "mm"],
     ["faceplate.sides.height", "Height", 0, 40, 0.1, "mm"],
     ["faceplate.sides.wood", "Wood", Object.entries(LIBRARY.woods).map(([k, v]) => [k, v.label]).sort((a, b) => a[1].localeCompare(b[1]))]] },
@@ -487,6 +702,7 @@ const SECTIONS = [
     ["slider.light.offColor", "Off color", "color"],
     ["slider.light.offOpacity", "Off opacity", 0, 1, 0.01, ""],
     ["slider.light.glow", "Glow", 0, 1, 0.01, ""]] },
+  { title: "Layout", when: PLATE, layout: true },
   { title: "Materials", materials: true },
   { title: "Lighting", fields: [
     ["lighting.preset", "Preset", Object.entries(LIBRARY.lighting).map(([k, v]) => [k, v.label]).sort((a, b) => a[1].localeCompare(b[1]))],
@@ -511,7 +727,7 @@ let rebuildQueued = false;
 function changed() {
   if (rebuildQueued) return;
   rebuildQueued = true;
-  requestAnimationFrame(() => { rebuildQueued = false; rebuild(); sizeTopView(); });
+  requestAnimationFrame(() => { rebuildQueued = false; rebuild(); resize(); });
 }
 
 function row(label, control, unit) {
@@ -555,7 +771,8 @@ function fieldControl(f) {
   const [path, label, a, b, step, unit, when] = f;
   if (when && !when(state)) return null;
   const get = () => getPath(state, path), set = v => setPath(state, path, v);
-  if (Array.isArray(a)) return row(label, selectControl(get, path.endsWith(".style") ? v => { set(v); buildSidebar(); } : set, a));
+  const relayout = path.endsWith(".style") || path === "faceplate.format";
+  if (Array.isArray(a)) return row(label, selectControl(get, relayout ? v => { set(v); buildSidebar(); } : set, a));
   if (a === "color") {
     const c = Object.assign(document.createElement("input"), { type: "color", value: linToHex(get()) });
     c.addEventListener("input", () => { set(hexToLin(c.value)); changed(); });
@@ -612,6 +829,132 @@ function materialEditor(slot, title) {
   return box;
 }
 
+// ===== Layout editor (faceplate) =====
+const CONTROL_PRESETS = PRESETS.filter(p => p.type !== "faceplate").sort((a, b) => a.name.localeCompare(b.name));
+const panelCentre = () => [snap(state.faceplate.widthPx / 2, state.faceplate.grid), snap(state.faceplate.heightPx / 2, state.faceplate.grid)];
+
+function addItem(item) {
+  state.faceplate.items.push(item);
+  selected = item.name;
+  buildSidebar();
+}
+function addControl(preset) {
+  const [x, y] = panelCentre();
+  addItem({ name: uniqueName(state.faceplate.items, preset.name), kind: "control", x, y, value: 0.5, mirror: "none", preset: merge(DEFAULTS, migrate(clone(preset))) });
+}
+$("itemFile").addEventListener("change", async e => {
+  const f = e.target.files[0];
+  e.target.value = "";
+  if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    if (data.format !== "terrorforge-preset" || data.type === "faceplate") throw new Error("Not a knob or slider preset");
+    addControl(data);
+  } catch (err) {
+    alert(`Could not add control: ${err.message}`);
+  }
+});
+
+function button(label, onClick, disabled = false) {
+  const b = document.createElement("button");
+  b.textContent = label;
+  b.disabled = disabled;
+  b.addEventListener("click", onClick);
+  return b;
+}
+
+function layoutEditor(el) {
+  const fp = state.faceplate;
+  el.append(fieldControl(["faceplate.grid", "Snap grid", 0, 100, 1, "px"]));
+
+  // add controls (built-in knob/slider presets or a preset file) and screws
+  const actions = document.createElement("div");
+  actions.className = "layout-actions";
+  const add = document.createElement("select");
+  add.add(new Option("Add control…", ""));
+  for (const p of CONTROL_PRESETS) add.add(new Option(p.name, p.name));
+  add.add(new Option("From file…", "__file"));
+  add.addEventListener("change", () => {
+    if (add.value === "__file") $("itemFile").click();
+    else if (add.value) addControl(CONTROL_PRESETS.find(p => p.name === add.value));
+    add.value = "";
+  });
+  actions.append(add, button("Add Screw", () => {
+    const [x, y] = panelCentre();
+    addItem({ name: uniqueName(fp.items, "Screw"), kind: "screw", x, y, value: 0.5, mirror: "none", preset: null });
+  }));
+  el.append(actions);
+
+  // item list (alphabetical): tick for align/distribute, click a name to select
+  const list = document.createElement("div");
+  list.className = "layout-list";
+  if (!fp.items.length) list.innerHTML = '<div class="empty">No items yet</div>';
+  for (const it of sortedItems(fp.items)) {
+    const r = document.createElement("div");
+    r.className = "layout-item" + (it.name === selected ? " selected" : "");
+    const tick = Object.assign(document.createElement("input"), { type: "checkbox", checked: checked.has(it.name) });
+    tick.addEventListener("change", () => { tick.checked ? checked.add(it.name) : checked.delete(it.name); buildSidebar(); });
+    const kind = document.createElement("span");
+    kind.className = "kind";
+    kind.textContent = it.kind === "screw" ? "Screw" : itemPreset(it).type === "slider" ? "Slider" : "Knob";
+    r.append(tick, button(it.name, () => { selected = it.name; buildSidebar(); }), kind);
+    list.append(r);
+  }
+  el.append(list);
+
+  const sel = fp.items.find(i => i.name === selected);
+  const ticked = fp.items.filter(i => checked.has(i.name));
+  const edit = document.createElement("div");
+  edit.className = "layout-actions";
+  edit.append(
+    button("Duplicate", () => {
+      const copy = clone(sel);
+      copy.name = uniqueName(fp.items, sel.name.replace(/ \d+$/, ""));
+      copy.x = Math.min(fp.widthPx, snap(sel.x + Math.max(fp.grid, 5) * 4, fp.grid));
+      addItem(copy);
+    }, !sel),
+    button("Remove", () => {
+      fp.items.splice(fp.items.indexOf(sel), 1);
+      checked.delete(sel.name);
+      selected = null;
+      buildSidebar();
+      changed();
+    }, !sel));
+  el.append(edit);
+
+  const grid = document.createElement("div");
+  grid.className = "layout-grid4";
+  const act = (fn) => () => { fn(); buildSidebar(); changed(); };
+  grid.append(
+    button("Align Column", act(() => align(ticked, "x", fp.grid)), ticked.length < 2),
+    button("Align Row", act(() => align(ticked, "y", fp.grid)), ticked.length < 2),
+    button("Distribute Column", act(() => distribute(ticked, "y")), ticked.length < 3),
+    button("Distribute Row", act(() => distribute(ticked, "x")), ticked.length < 3));
+  el.append(grid);
+
+  if (!sel) return;
+  const box = document.createElement("div");
+  box.className = "layout-edit";
+  const name = Object.assign(document.createElement("input"), { type: "text", value: sel.name });
+  name.addEventListener("change", () => {
+    const v = name.value.trim();
+    if (!v || fp.items.some(i => i !== sel && i.name === v)) { name.value = sel.name; return; }
+    if (checked.delete(sel.name)) checked.add(v);
+    sel.name = selected = v;
+    buildSidebar();
+  });
+  box.append(row("Name", name));
+  box.append(row("X", numberControl(() => sel.x, v => { sel.x = Math.round(v); }, 0, fp.widthPx, 1), "px"));
+  box.append(row("Y", numberControl(() => sel.y, v => { sel.y = Math.round(v); }, 0, fp.heightPx, 1), "px"));
+  if (sel.kind === "control") {
+    box.append(row("Value", numberControl(() => sel.value, v => { sel.value = v; }, 0, 1, 0.01), ""));
+  } else {
+    box.append(row("Mirror", selectControl(() => sel.mirror, v => { sel.mirror = v; },
+      [["both", "Both"], ["horizontal", "Horizontal"], ["none", "None"], ["vertical", "Vertical"]])));
+  }
+  el.append(box);
+}
+
 function buildSidebar() {
   sidebar.innerHTML = "";
   // name + type
@@ -645,7 +988,9 @@ function buildSidebar() {
       h.prepend(c);
       if (!c.checked) { sidebar.append(el); continue; }
     }
-    if (sec.materials && PLATE(state)) {
+    if (sec.layout) {
+      layoutEditor(el);
+    } else if (sec.materials && PLATE(state)) {
       el.append(materialEditor("plate", "Plate"));
     } else if (sec.materials) {
       el.append(materialEditor("body", "Body"));
@@ -745,75 +1090,144 @@ function exportLayers() {
   return out;
 }
 
-$("export").addEventListener("click", async () => {
+// Render the current control's layers at every scale. includeStatic: also the static mark layers
+// (left out on a faceplate, where they are printed on the panel). Returns the files and layer list.
+async function renderControlLayers({ includeStatic = true, combined = false } = {}) {
   const sizes = frameSizes();
-  const layers = exportLayers();
+  const layers = exportLayers().filter(L => includeStatic || !L.marks || L.frames > 1);
   const frames = layers[layers.length - 1].frames;
   const tooTall = sizes.find(f => f.h * frames > MAX_CANVAS);
-  if (tooTall) {
-    alert(`The ${tooTall.scale}x image would be ${tooTall.h * frames} px tall (browser limit ${MAX_CANVAS} px). Reduce frames, width or scales.`);
-    return;
-  }
-  exporting = true;
-  overlay.hidden = false;
+  if (tooTall) throw new Error(`The ${tooTall.scale}x filmstrip of ${state.name} would be ${tooTall.h * frames} px tall (browser limit ${MAX_CANVAS} px). Reduce frames, size or scales.`);
   const r = views.top.renderer;
-  const keep = value;
   const files = [];
-  const combined = state.export.combined && hasMarks() && !PLATE(state);
-  const top = layers[layers.length - 1].name;
-  try {
-    for (const f of sizes) {
-      r.setPixelRatio(1);
-      r.setSize(f.w, f.h, false);
-      const strips = {};
-      for (const L of layers) strips[L.name] = canvasOf(f.w, f.h * L.frames);
-      if (combined) strips.combined = canvasOf(f.w, f.h * frames);
-      const frame = canvasOf(f.w, f.h);
-      const fctx = frame.getContext("2d");
-      for (const L of layers) if (L.marks && L.frames === 1) paintMarks(strips[L.name].getContext("2d"), 0, [L.marks]);
-      for (let i = 0; i < frames; i++) {
-        value = frames > 1 ? i / (frames - 1) : 0.5;
-        applyValue();
-        r.render(views.top.scene, topCam);
-        const cctx = combined && strips.combined.getContext("2d");
-        for (const L of layers) {
-          const dst = strips[L.name].getContext("2d");
-          if (!L.marks) {
-            dst.drawImage(r.domElement, 0, i * f.h);
-            if (cctx) cctx.drawImage(r.domElement, 0, i * f.h);
-          } else if (L.frames === 1) {
-            if (cctx) cctx.drawImage(strips[L.name], 0, i * f.h);
-          } else {
-            paintMarks(fctx, value, [L.marks]);
-            dst.drawImage(frame, 0, i * f.h);
-            if (cctx) cctx.drawImage(frame, 0, i * f.h);
-          }
-        }
-        if (i % 8 === 0) {
-          overlay.textContent = `Rendering ${f.scale}x … ${i + 1} / ${frames}`;
-          await new Promise(requestAnimationFrame);
+  for (const f of sizes) {
+    r.setPixelRatio(1);
+    r.setSize(f.w, f.h, false);
+    const strips = {};
+    for (const L of layers) strips[L.name] = canvasOf(f.w, f.h * L.frames);
+    if (combined) strips.combined = canvasOf(f.w, f.h * frames);
+    const frame = canvasOf(f.w, f.h);
+    const fctx = frame.getContext("2d");
+    for (const L of layers) if (L.marks && L.frames === 1) paintMarks(strips[L.name].getContext("2d"), 0, [L.marks]);
+    for (let i = 0; i < frames; i++) {
+      value = frames > 1 ? i / (frames - 1) : 0.5;
+      applyValue();
+      r.render(views.top.scene, topCam);
+      const cctx = combined && strips.combined.getContext("2d");
+      for (const L of layers) {
+        const dst = strips[L.name].getContext("2d");
+        if (!L.marks) {
+          dst.drawImage(r.domElement, 0, i * f.h);
+          if (cctx) cctx.drawImage(r.domElement, 0, i * f.h);
+        } else if (L.frames === 1) {
+          if (cctx) cctx.drawImage(strips[L.name], 0, i * f.h);
+        } else {
+          paintMarks(fctx, value, [L.marks]);
+          dst.drawImage(frame, 0, i * f.h);
+          if (cctx) cctx.drawImage(frame, 0, i * f.h);
         }
       }
-      for (const L of layers) files.push({ name: `${slug()}${L.suffix}_${f.scale}x.png`, data: await pngBytes(strips[L.name]) });
-      if (combined) files.push({ name: `${slug()}_combined_${f.scale}x.png`, data: await pngBytes(strips.combined) });
+      if (i % 8 === 0) {
+        overlay.textContent = `Rendering ${state.name} ${f.scale}x … ${i + 1} / ${frames}`;
+        await new Promise(requestAnimationFrame);
+      }
     }
-    const images = suffix => sizes.map(f => ({ file: `${slug()}${suffix}_${f.scale}x.png`, scale: f.scale }));
-    const manifest = {
-      generator: `TerrorForge ${VERSION} (web)`,
-      name: state.name,
-      type: state.type,
-      frames,
-      orientation: "vertical",
-      angleRange: KNOB(state) ? state.export.angleRange : null,
-      travelMM: SLIDER(state) ? state.slider.travel : null,
-      sizes: sizes.map(f => ({ scale: f.scale, frameWidth: f.w, frameHeight: f.h })),
-      layers: layers.map(L => ({ name: L.name, frames: L.frames, images: images(L.suffix) })),
-      combined: combined ? { frames, images: images("_combined") } : null,
-    };
-    const enc = new TextEncoder();
-    files.push({ name: "manifest.json", data: enc.encode(JSON.stringify(manifest, null, 2)) });
-    files.push({ name: `${slug()}.json`, data: enc.encode(presetJSON()) });
-    download(makeZip(files), `${slug()}_${top === "faceplate" ? "faceplate" : "filmstrip"}.zip`);
+    for (const L of layers) files.push({ name: `${slug()}${L.suffix}_${f.scale}x.png`, data: await pngBytes(strips[L.name]) });
+    if (combined) files.push({ name: `${slug()}_combined_${f.scale}x.png`, data: await pngBytes(strips.combined) });
+  }
+  const images = suffix => sizes.map(f => `${slug()}${suffix}_${f.scale}x.png`);
+  return { files, sizes, frames, images, layers: layers.map(L => ({ name: L.name, frames: L.frames, images: images(L.suffix) })) };
+}
+
+async function exportControl() {
+  const combined = state.export.combined && hasMarks();
+  const out = await renderControlLayers({ combined });
+  const manifest = {
+    generator: `TerrorForge ${VERSION} (web)`,
+    name: state.name,
+    type: state.type,
+    frames: out.frames,
+    orientation: "vertical",
+    angleRange: KNOB(state) ? state.export.angleRange : null,
+    travelMM: SLIDER(state) ? state.slider.travel : null,
+    sizes: out.sizes.map(f => ({ scale: f.scale, frameWidth: f.w, frameHeight: f.h })),
+    layers: out.layers.map(L => ({ ...L, images: L.images.map((file, k) => ({ file, scale: out.sizes[k].scale })) })),
+    combined: combined ? { frames: out.frames, images: out.images("_combined").map((file, k) => ({ file, scale: out.sizes[k].scale })) } : null,
+  };
+  const enc = new TextEncoder();
+  out.files.push({ name: "manifest.json", data: enc.encode(JSON.stringify(manifest, null, 2)) });
+  out.files.push({ name: `${slug()}.json`, data: enc.encode(presetJSON()) });
+  download(makeZip(out.files), `${slug()}_${PLATE(state) ? "faceplate" : "filmstrip"}.zip`);
+}
+
+// Faceplate with layout items: panel background + preview, one filmstrip set per control, layout.json
+async function exportPanel() {
+  const panel = state;
+  const fp = panel.faceplate;
+  const sizes = frameSizes();
+  const maxSize = views.top.renderer.capabilities.maxTextureSize;
+  const big = sizes.find(f => Math.max(f.w, f.h) > maxSize);
+  if (big) throw new Error(`The ${big.scale}x panel would be ${big.w}×${big.h} px; this browser renders at most ${maxSize} px. Leave out that scale.`);
+  const files = [];
+  const controlsOut = {};
+  const panelSlug = slug();
+  try {
+    for (const it of sortedItems(fp.items)) {
+      if (it.kind !== "control") continue;
+      const preset = itemPreset(it);
+      const ext = frameExtent(preset, buildControl(preset));
+      state = merge(preset, { name: it.name, export: { size: Math.max(1, Math.round(ext.w * fp.detailScale)), scales: panel.export.scales, combined: false } });
+      rebuild();
+      const out = await renderControlLayers({ includeStatic: false });
+      files.push(...out.files);
+      const f1 = out.sizes[0], k = f1.scale;
+      const w = f1.w / k, h = f1.h / k;
+      controlsOut[it.name] = { type: preset.type, frames: out.frames, width: Math.round(w), height: Math.round(h),
+        left: Math.round(it.x - w / 2), top: Math.round(it.y - h / 2), layers: out.layers };
+    }
+  } finally {
+    state = panel;
+    rebuild();
+  }
+  // panel images: background (printed marks, no controls) and preview (everything at the item values)
+  const r = views.top.renderer;
+  const panelFiles = { background: [], preview: [] };
+  for (const mode of ["background", "preview"]) {
+    views.top.items.visible = mode === "preview";
+    paintPanel(decalPrint.canvas.getContext("2d"), decalGlow.canvas.getContext("2d"), mode);
+    for (const d of [decalPrint, decalGlow]) d.textures.forEach(t => { t.needsUpdate = true; });
+    for (const f of sizes) {
+      overlay.textContent = `Rendering panel ${mode} ${f.scale}x …`;
+      await new Promise(requestAnimationFrame);
+      r.setPixelRatio(1);
+      r.setSize(f.w, f.h, false);
+      r.render(views.top.scene, topCam);
+      const c = canvasOf(f.w, f.h);
+      c.getContext("2d").drawImage(r.domElement, 0, 0);
+      const name = `${panelSlug}${mode === "preview" ? "_preview" : ""}_${f.scale}x.png`;
+      files.push({ name, data: await pngBytes(c) });
+      panelFiles[mode].push(name);
+    }
+  }
+  views.top.items.visible = true;
+  drawMarks();
+  const layout = layoutJSON({ generator: `TerrorForge ${VERSION} (web)`, name: panel.name, faceplate: fp, sizes, panelFiles, controls: controlsOut });
+  const enc = new TextEncoder();
+  files.push({ name: "layout.json", data: enc.encode(JSON.stringify(layout, null, 2)) });
+  if (fp.format === "rack-extension") files.push({ name: "device_2D.lua", data: enc.encode(deviceLua(layout)) });
+  files.push({ name: `${panelSlug}.json`, data: enc.encode(presetJSON()) });
+  download(makeZip(files), `${panelSlug}_panel.zip`);
+}
+
+$("export").addEventListener("click", async () => {
+  exporting = true;
+  overlay.hidden = false;
+  const keep = value;
+  try {
+    if (PLATE(state) && state.faceplate.items.some(i => i.kind === "control")) await exportPanel();
+    else await exportControl();
+  } catch (err) {
+    alert(err.message);
   } finally {
     value = keep;
     applyValue();

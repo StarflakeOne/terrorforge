@@ -1,4 +1,5 @@
 /* ===== Base ===== */
+[hidden] { display: none !important; }
 :root {
   --bg: #141518;
   --panel: #1c1e22;
@@ -37,7 +38,11 @@ input[type=color] { width: 44px; height: 24px; padding: 0; border: 1px solid var
 main { display: flex; height: calc(100% - var(--bar-h)); }
 #sidebar { width: var(--side-w); overflow-y: auto; background: var(--panel); border-right: 1px solid var(--line); padding: 12px; }
 #viewport { flex: 1; position: relative; min-width: 0; }
+#view3dWrap { width: 100%; height: 100%; min-height: 0; }
 #view3d { width: 100%; height: 100%; display: block; }
+/* faceplates: the layout view takes the main area, the 3D view moves to the side panel */
+#filmstrip #view3dWrap { flex: 1; border-radius: 8px; border: 1px solid var(--line); overflow: hidden; }
+#viewport #viewTopWrap { width: 100%; height: 100%; border: none; border-radius: 0; }
 #filmstrip { width: var(--side-w); background: var(--panel); border-left: 1px solid var(--line); padding: 12px; display: flex; flex-direction: column; gap: 12px; }
 
 /* ===== Sidebar sections ===== */
@@ -59,12 +64,26 @@ main { display: flex; height: calc(100% - var(--bar-h)); }
 .mat:first-of-type { border-top: none; padding-top: 0; margin-top: 0; }
 .mat-title { font-weight: 600; margin-bottom: 2px; }
 
+/* ===== Layout editor ===== */
+.layout-actions { display: flex; gap: 6px; margin: 6px 0; }
+.layout-actions > * { flex: 1; min-width: 0; }
+.layout-list { border: 1px solid var(--line); border-radius: 6px; max-height: 190px; overflow-y: auto; margin: 6px 0; }
+.layout-list .empty { color: var(--muted); padding: 8px 10px; }
+.layout-item { display: flex; align-items: center; gap: 8px; padding: 4px 8px; }
+.layout-item + .layout-item { border-top: 1px solid var(--line); }
+.layout-item button { flex: 1; text-align: left; background: none; border: none; padding: 3px 4px; border-radius: 4px; }
+.layout-item.selected button { background: var(--accent); color: #111; font-weight: 700; }
+.layout-item .kind { color: var(--muted); font-size: 11px; width: 44px; text-align: right; }
+.layout-grid4 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 6px 0; }
+.layout-edit { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 8px; }
+
 /* ===== Filmstrip view ===== */
 #viewTopWrap { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; border-radius: 8px; border: 1px solid var(--line);
   background: repeating-conic-gradient(#2a2c31 0 25%, #222428 0 50%) 0 0 / 16px 16px; }
 #viewTopWrap .stack { position: relative; }
 #viewTop { display: block; position: relative; }
-#viewTopMarks { position: absolute; left: 0; top: 0; }
+#viewTopMarks, #viewTopOverlay { position: absolute; left: 0; top: 0; }
+#viewTopOverlay { touch-action: none; }
 #filmstrip .row input[type=range] { flex: 1; }
 #info { color: var(--muted); font-size: 12px; min-height: 34px; }
 

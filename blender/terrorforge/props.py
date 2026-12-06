@@ -3,6 +3,8 @@
 Every preset value has a property named after its path ("knob.height" -> "knob__height").
 to_preset()/from_preset() convert between properties and preset dicts.
 """
+import json
+
 import bpy
 from bpy.props import (BoolProperty, BoolVectorProperty, EnumProperty, FloatProperty,
                        FloatVectorProperty, IntProperty, StringProperty)
@@ -93,6 +95,9 @@ FIELDS = [
     ("slider.light.offColor", "Off Color", "color", 0, 0),
     ("slider.light.offOpacity", "Off Opacity", "factor", 0, 1),
     ("slider.light.glow", "Glow", "factor", 0, 1),
+    ("faceplate.format", "Format", [("custom", "Custom", ""), ("rack-19", "Rack 19-inch", ""),
+                                    ("rack-extension", "Rack Extension", "")], 0, 0),
+    ("faceplate.units", "Rack Units", "int", 1, 12),
     ("faceplate.widthPx", "Width (px)", "int", 100, 8000),
     ("faceplate.heightPx", "Height (px)", "int", 50, 8000),
     ("faceplate.detailScale", "Detail Scale (px/mm)", "float", 0.5, 20),
@@ -104,6 +109,10 @@ FIELDS = [
     ("faceplate.sides.height", "Height", "float", 0, 40),
     ("faceplate.sides.wood", "Wood", sorted(((k, v["label"], "") for k, v in presets.LIBRARY["woods"].items()),
                                              key=lambda i: i[1]), 0, 0),
+    ("faceplate.rack.ears", "Rack Ears", "bool", 0, 0),
+    ("faceplate.rack.rackScrews", "Rack Screws", "bool", 0, 0),
+    ("faceplate.rack.rackScrewDiameter", "Screw Diameter", "float", 4, 20),
+    ("faceplate.grid", "Snap Grid (px)", "int", 0, 100),
     ("faceplate.screws.enabled", "Screws", "bool", 0, 0),
     ("faceplate.screws.count", "Count", [("4", "4", ""), ("6", "6", ""), ("8", "8", "")], 0, 0),
     ("faceplate.screws.style", "Drive", [("cross", "Cross", ""), ("hex", "Hex", ""), ("pozidriv", "Pozidriv", ""),
@@ -200,6 +209,8 @@ def _make_group():
         "export_scales": BoolVectorProperty(name="Scales", size=len(SCALES), default=(True, True, True, False)),
         "samples": IntProperty(name="Samples", min=1, max=4096, default=128),
         "output_dir": StringProperty(name="Output Folder", subtype="DIR_PATH", default="//TerrorForge"),
+        # faceplate layout items as JSON (edited in TerrorForge Web)
+        "faceplate_items": StringProperty(name="Layout Items", default="[]", options={"HIDDEN"}, update=_changed),
     }
     for path, label, kind, lo, hi in FIELDS:
         k = key(path)
@@ -243,6 +254,7 @@ def to_preset(p):
         elif isinstance(v, float):
             v = round(v, 4)
         _set(d, path, v)
+    d["faceplate"]["items"] = json.loads(p.faceplate_items or "[]")
     d["lighting"] = {"preset": p.lighting_preset, "panelColor": [round(c, 4) for c in p.lighting_panelColor]}
     d["export"]["scales"] = [s for s, on in zip(SCALES, p.export_scales) if on] or [1]
     for slot in MAT_SLOTS:
@@ -256,6 +268,20 @@ def to_preset(p):
     return d
 
 
+def sync_normalized(p, fp):
+    """Show the size fields a faceplate format fills in (see geometry.faceplate_normalize)."""
+    global _suspend
+    _suspend = True
+    try:
+        for k in ("units", "widthPx", "heightPx", "detailScale"):
+            if abs(getattr(p, key("faceplate." + k)) - fp[k]) > 1e-6:
+                setattr(p, key("faceplate." + k), fp[k])
+        if p.faceplate__sides__enabled != fp["sides"]["enabled"]:
+            p.faceplate__sides__enabled = fp["sides"]["enabled"]
+    finally:
+        _suspend = False
+
+
 def from_preset(p, d, context=None):
     global _suspend
     _suspend = True
@@ -265,6 +291,7 @@ def from_preset(p, d, context=None):
         for path, _label, kind, _lo, _hi in FIELDS:
             v = _get(d, path)
             setattr(p, key(path), str(v) if path in INT_ENUMS else v)
+        p.faceplate_items = json.dumps(d["faceplate"].get("items", []))
         lighting = d["lighting"]["preset"]
         if lighting in presets.LIBRARY["lighting"]:
             p.lighting_preset = lighting
