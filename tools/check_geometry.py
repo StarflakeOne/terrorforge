@@ -48,7 +48,17 @@ for (const p of PRESETS) {
       marks.push(buildScale(t), buildTrack(t), frameExtent(t, b));
     }
   }
-  out[p.name] = { ...b, extent: frameExtent(s, b), marks };
+  const variants = [];
+  if (s.type === "faceplate") {
+    for (const style of ["cross", "hex", "pozidriv", "slot", "square", "torx", "torx-security"])
+      for (const head of ["cylinder", "domed", "flat"]) for (const count of [4, 6, 8]) {
+        const t = structuredClone(s);
+        Object.assign(t.faceplate.screws, { enabled: true, style, head, count, randomRotation: true, seed: 7 });
+        Object.assign(t.faceplate.sides, { enabled: true, height: 5.5 });
+        variants.push(buildControl(t));
+      }
+  }
+  out[p.name] = { ...b, extent: frameExtent(s, b), marks, variants };
 }
 console.log(JSON.stringify(out));
 """
@@ -117,6 +127,16 @@ def main():
                     w, h = geometry.frame_extent(t, py)
                     pm.extend([marks.build_scale(t), marks.build_track(t), {"w": w, "h": h}])
         same &= close(pm, ref["marks"])
+        pv = []
+        if preset["type"] == "faceplate":
+            for style in ("cross", "hex", "pozidriv", "slot", "square", "torx", "torx-security"):
+                for head in ("cylinder", "domed", "flat"):
+                    for count in (4, 6, 8):
+                        t = merge(preset, {"faceplate": {"screws": {"enabled": True, "style": style, "head": head,
+                                                                    "count": count, "randomRotation": True, "seed": 7},
+                                                         "sides": {"enabled": True, "height": 5.5}}})
+                        pv.append(geometry.build_control(t))
+        same &= close(pv, ref["variants"])
         ok &= same
         print(f'{"OK  " if same else "FAIL"} {preset["name"]:<20} extent + {sum(len(m) for m in pm)} mark primitives')
     sys.exit(0 if ok else 1)

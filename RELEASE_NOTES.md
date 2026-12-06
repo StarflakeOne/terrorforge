@@ -1,5 +1,14 @@
 # Release Notes
 
+## 0.3.1
+
+- **Wood sides**: adjustable height above the plate
+- **Screws**: 4, 6 or 8 per plate; extra screws are spread evenly along the long edges at the same inset as the corners
+- **Screw drives**: Pozidriv, Square, Torx and Torx Security join Cross, Hex and Slot
+- **Screw heads**: cylinder, domed or flat
+- **Screw finish**: black, brass or chrome
+- **Random rotation**: each screw gets its own turn from a seed, so the same seed always gives the same result
+
 ## 0.3.0
 
 - **Faceplates**: new type for background panels with width, height, corner radius, edge rounding and a brushed, grain or smooth finish; optional wood sides (oak, rosewood, walnut) and corner screws (cross, hex, slot); exported as one image per scale at a set image width

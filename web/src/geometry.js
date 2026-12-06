@@ -260,19 +260,88 @@ function buildSlider(sl) {
 }
 
 // ===== Faceplate =====
-const PLATE_T = 2.0, SIDE_RISE = 3.0;
+const PLATE_T = 2.0;
 
-function addScrew(part, x, y, d, style, z) {
-  const r = d / 2;
-  const ring = (rr, zz) => ({ z: zz, mat: "screw", pt: th => [x + rr * Math.cos(th), y + rr * Math.sin(th)] });
-  ringSegment(part, [ring(r, z), ring(r, z + 0.3), ring(r * 0.75, z + 0.5), ring(r * 0.4, z + 0.6),
-    { z: z + 0.62, center: true, cx: x, cy: y, mat: "screw" }], 48);
-  const L = d * 0.62, w = d * 0.14, z0 = z + 0.4, z1 = z + 0.66;
-  if (style === "hex") addDisc(part, "recess", x, y, d * 0.22, z0, z1, 6);
-  else {
-    addBox(part, "recess", x - L / 2, x + L / 2, y - w / 2, y + w / 2, z0, z1);
-    if (style === "cross") addBox(part, "recess", x - w / 2, x + w / 2, y - L / 2, y + L / 2, z0, z1);
+// Deterministic random numbers (Park-Miller), identical in geometry.py
+function makeRandom(seed) {
+  let state = (Math.abs(Math.round(seed)) % 2147483646) + 1;
+  return () => { state = (state * 16807) % 2147483647; return state / 2147483647; };
+}
+
+// Prism from a polygon that is star-shaped around (cx, cy): fan top + side walls
+function addPrism(part, mat, cx, cy, pts, z0, z1) {
+  const n = pts.length;
+  const top = pts.map(([x, y]) => addVert(part, x, y, z1));
+  const c = addVert(part, cx, cy, z1);
+  for (let i = 0; i < n; i++) addTri(part, mat, top[i], top[(i + 1) % n], c);
+  for (let i = 0; i < n; i++) {
+    const [ax, ay] = pts[i], [bx, by] = pts[(i + 1) % n];
+    const q = [addVert(part, ax, ay, z0), addVert(part, bx, by, z0), addVert(part, bx, by, z1), addVert(part, ax, ay, z1)];
+    addTri(part, mat, q[0], q[1], q[2]); addTri(part, mat, q[0], q[2], q[3]);
   }
+}
+
+// Points of a w x h rectangle centred at (cx, cy) rotated by angle (counter-clockwise order)
+function rectPts(cx, cy, w, h, angle) {
+  const c = Math.cos(angle), s = Math.sin(angle);
+  return [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]]
+    .map(([x, y]) => [cx + x * c - y * s, cy + x * s + y * c]);
+}
+
+// Head profiles: [radius factor, height] rings from the plate up, then the top height
+const HEADS = {
+  cylinder: { rings: [[0.85, 0], [0.85, 1.0], [0.78, 1.1], [0.5, 1.2]], top: 1.24 },
+  domed: { rings: [[1, 0], [1, 0.3], [0.75, 0.5], [0.4, 0.6]], top: 0.62 },
+  flat: { rings: [[1, 0], [0.97, 0.06], [0.6, 0.12]], top: 0.14 },
+};
+
+function addScrew(part, x, y, d, style, head, angle, z) {
+  const r = d / 2, H = HEADS[head] || HEADS.domed;
+  const ring = (rr, zz) => ({ z: zz, mat: "screw", pt: th => [x + rr * Math.cos(th), y + rr * Math.sin(th)] });
+  ringSegment(part, [...H.rings.map(([f, h]) => ring(r * f, z + h)), { z: z + H.top, center: true, cx: x, cy: y, mat: "screw" }], 48);
+  // drive recess: dark slab sitting just into the head top
+  const z0 = z + H.top - 0.22, z1 = z + H.top + 0.04;
+  const L = d * 0.62, w = d * 0.14;
+  const rect = (rw, rh, a) => addPrism(part, "recess", x, y, rectPts(x, y, rw, rh, a), z0, z1);
+  if (style === "slot") rect(L, w, angle);
+  else if (style === "cross" || style === "pozidriv") {
+    rect(L, w, angle);
+    rect(L, w, angle + Math.PI / 2);
+    if (style === "pozidriv") {
+      for (let k = 0; k < 4; k++) {
+        const a = angle + Math.PI / 4 + (k * Math.PI) / 2;
+        const off = d * 0.16;
+        addPrism(part, "recess", x + off * Math.cos(a), y + off * Math.sin(a),
+          rectPts(x + off * Math.cos(a), y + off * Math.sin(a), d * 0.12, d * 0.04, a), z0, z1);
+      }
+    }
+  } else if (style === "square") rect(d * 0.34, d * 0.34, angle);
+  else if (style === "hex") {
+    const pts = [];
+    for (let k = 0; k < 6; k++) pts.push([x + d * 0.25 * Math.cos(angle + (k * Math.PI) / 3), y + d * 0.25 * Math.sin(angle + (k * Math.PI) / 3)]);
+    addPrism(part, "recess", x, y, pts, z0, z1);
+  } else if (style === "torx" || style === "torx-security") {
+    const pts = [];
+    for (let k = 0; k < 48; k++) {
+      const a = (k * Math.PI * 2) / 48;
+      const rr = d * (0.21 + 0.055 * Math.cos(6 * a));
+      pts.push([x + rr * Math.cos(a + angle), y + rr * Math.sin(a + angle)]);
+    }
+    addPrism(part, "recess", x, y, pts, z0, z1);
+    if (style === "torx-security") addDisc(part, "screw", x, y, d * 0.06, z0, z1 + 0.02, 16);
+  }
+}
+
+// Screw positions: corners, plus evenly spaced extra screws along the long edges (6 or 8 in total)
+function screwPositions(a, b, ins, count) {
+  const ex = a - ins, ey = b - ins;
+  const pts = [[-ex, -ey], [ex, -ey], [ex, ey], [-ex, ey]];
+  const extra = count >= 8 ? 2 : count >= 6 ? 1 : 0;
+  for (let i = 1; i <= extra; i++) {
+    const t = -1 + (2 * i) / (extra + 1);
+    for (const side of [-1, 1]) pts.push(a >= b ? [t * ex, side * ey] : [side * ex, t * ey]);
+  }
+  return pts;
 }
 
 function buildFaceplate(fp) {
@@ -280,23 +349,26 @@ function buildFaceplate(fp) {
   const a = fp.width / 2, b = fp.height / 2;
   addRoundedBox(plate, "plate", 0, 0, a, b, fp.cornerRadius, 0, PLATE_T, fp.bevel);
   let sides = null, sw = 0;
+  const rise = Math.max(fp.sides.height, 0);
   if (fp.sides.enabled) {
     sides = newPart("sides");
     sw = Math.max(fp.sides.width, 1);
     for (const sx of [-1, 1]) {
-      addRoundedBox(sides, "wood", sx * (a + sw / 2), 0, sw / 2, b, Math.min(1.5, sw / 2), 0, PLATE_T + SIDE_RISE, 1.0);
+      addRoundedBox(sides, "wood", sx * (a + sw / 2), 0, sw / 2, b, Math.min(1.5, sw / 2), 0, PLATE_T + rise, 1.0);
     }
   }
   let screws = null;
   if (fp.screws.enabled) {
     screws = newPart("screws");
-    const ins = fp.screws.inset;
-    for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-      addScrew(screws, sx * (a - ins), sy * (b - ins), fp.screws.diameter, fp.screws.style, PLATE_T);
+    const sc = fp.screws;
+    const rnd = makeRandom(sc.seed);
+    for (const [x, y] of screwPositions(a, b, sc.inset, sc.count)) {
+      const angle = sc.randomRotation ? rnd() * Math.PI * 2 : 0;
+      addScrew(screws, x, y, sc.diameter, sc.style, sc.head, angle, PLATE_T);
     }
   }
   return { parts: [plate, sides, screws].filter(p => p && p.positions.length), width: fp.width + 2 * sw,
-    length: fp.height, height: PLATE_T + (sides ? SIDE_RISE : 0) };
+    length: fp.height, height: PLATE_T + (sides ? rise : 0) };
 }
 
 // ===== Public =====

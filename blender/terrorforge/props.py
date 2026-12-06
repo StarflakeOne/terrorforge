@@ -100,12 +100,21 @@ FIELDS = [
     ("faceplate.finish", "Finish", [("brushed", "Brushed", ""), ("grain", "Grain", ""), ("smooth", "Smooth", "")], 0, 0),
     ("faceplate.sides.enabled", "Wood Sides", "bool", 0, 0),
     ("faceplate.sides.width", "Width", "float", 2, 60),
+    ("faceplate.sides.height", "Height", "float", 0, 40),
     ("faceplate.sides.wood", "Wood", sorted(((k, v["label"], "") for k, v in presets.LIBRARY["woods"].items()),
                                              key=lambda i: i[1]), 0, 0),
     ("faceplate.screws.enabled", "Screws", "bool", 0, 0),
-    ("faceplate.screws.style", "Style", [("cross", "Cross", ""), ("hex", "Hex", ""), ("slot", "Slot", "")], 0, 0),
+    ("faceplate.screws.count", "Count", [("4", "4", ""), ("6", "6", ""), ("8", "8", "")], 0, 0),
+    ("faceplate.screws.style", "Drive", [("cross", "Cross", ""), ("hex", "Hex", ""), ("pozidriv", "Pozidriv", ""),
+                                         ("slot", "Slot", ""), ("square", "Square", ""), ("torx", "Torx", ""),
+                                         ("torx-security", "Torx Security", "")], 0, 0),
+    ("faceplate.screws.head", "Head", [("cylinder", "Cylinder", ""), ("domed", "Domed", ""), ("flat", "Flat", "")], 0, 0),
+    ("faceplate.screws.finish", "Finish", sorted(((k, v["label"], "") for k, v in presets.LIBRARY["screwFinishes"].items()),
+                                                 key=lambda i: i[1]), 0, 0),
     ("faceplate.screws.diameter", "Diameter", "float", 1, 10),
     ("faceplate.screws.inset", "Inset", "float", 1, 30),
+    ("faceplate.screws.randomRotation", "Random Rotation", "bool", 0, 0),
+    ("faceplate.screws.seed", "Seed", "int", 1, 9999),
     ("faceplate.imageWidth", "Image Width (1x)", "int", 100, 4000),
     ("export.frames", "Frames", "int", 2, 512),
     ("export.angleRange", "Rotation Range", "angle", 30, 360),
@@ -114,6 +123,9 @@ FIELDS = [
     ("export.shadow", "Shadow", "bool", 0, 0),
     ("export.combined", "Combined Strip", "bool", 0, 0),
 ]
+
+
+INT_ENUMS = {"faceplate.screws.count"}  # enums whose preset value is a number
 
 
 def key(path):
@@ -226,6 +238,8 @@ def to_preset(p):
         v = getattr(p, key(path))
         if kind == "color":
             v = [round(c, 4) for c in v]
+        elif path in INT_ENUMS:
+            v = int(v)
         elif isinstance(v, float):
             v = round(v, 4)
         _set(d, path, v)
@@ -249,7 +263,8 @@ def from_preset(p, d, context=None):
         p.name = d["name"]
         p.type = d["type"]
         for path, _label, kind, _lo, _hi in FIELDS:
-            setattr(p, key(path), _get(d, path))
+            v = _get(d, path)
+            setattr(p, key(path), str(v) if path in INT_ENUMS else v)
         lighting = d["lighting"]["preset"]
         if lighting in presets.LIBRARY["lighting"]:
             p.lighting_preset = lighting

@@ -16,7 +16,7 @@ Design in the browser, save the preset, load it in Blender, and render.
 - **Value ring**: arc, radial bars, round LEDs or square LEDs that follow the value (bipolar, pointer or unipolar), with on/off colours and glow
 - **Sliders**: fader cap with width, length, height, edge rounding, squareness, taper and travel; concave, flat or ridged top; indicator line
 - **Slider track, scale and value light**: the slot the cap runs in, dots/numbers/ticks beside it (left, right or both), and a lit bar or LED column in the slot that follows the value
-- **Faceplates**: background panels with width, height, corner radius, edge rounding and a brushed, grain or smooth finish; optional wood sides (oak, rosewood, walnut) and corner screws (cross, hex, slot)
+- **Faceplates**: background panels with width, height, corner radius, edge rounding and a brushed, grain or smooth finish; optional wood sides (oak, rosewood, walnut) with adjustable height, and 4, 6 or 8 screws with a choice of drive (cross, hex, Pozidriv, slot, square, Torx, Torx Security), head (cylinder, domed, flat) and finish (black, brass, chrome), optionally turned at random from a seed
 - **Materials**: per part (body, insert, skirt, indicator, plate) with presets (anodized/brushed aluminium, chrome, plastics, rubber, paints) or custom colour, metallic, roughness and clear coat
 - **Lighting**: Dramatic, Soft and Studio setups, matched between both tools
 - **Export**: vertical filmstrips at 1x/2x/3x/4x, any frame count and rotation range, transparent background with optional shadow; marks as separate layers or merged into a combined strip; faceplates as single images; plus `manifest.json` and the preset used

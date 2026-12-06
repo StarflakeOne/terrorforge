@@ -285,23 +285,99 @@ def build_slider(sl):
 
 
 # ===== Faceplate =====
-PLATE_T, SIDE_RISE = 2.0, 3.0
+PLATE_T = 2.0
 
 
-def add_screw(part, x, y, d, style, z):
+def make_random(seed):
+    """Deterministic random numbers (Park-Miller), identical in geometry.js."""
+    state = [abs(round(seed)) % 2147483646 + 1]
+
+    def rnd():
+        state[0] = state[0] * 16807 % 2147483647
+        return state[0] / 2147483647
+    return rnd
+
+
+def add_prism(part, mat, cx, cy, pts, z0, z1):
+    """Prism from a polygon that is star-shaped around (cx, cy): fan top + side walls."""
+    n = len(pts)
+    top = [add_vert(part, x, y, z1) for x, y in pts]
+    c = add_vert(part, cx, cy, z1)
+    for i in range(n):
+        add_tri(part, mat, top[i], top[(i + 1) % n], c)
+    for i in range(n):
+        (ax, ay), (bx, by) = pts[i], pts[(i + 1) % n]
+        q = [add_vert(part, ax, ay, z0), add_vert(part, bx, by, z0), add_vert(part, bx, by, z1), add_vert(part, ax, ay, z1)]
+        add_tri(part, mat, q[0], q[1], q[2])
+        add_tri(part, mat, q[0], q[2], q[3])
+
+
+def rect_pts(cx, cy, w, h, angle):
+    """Points of a w x h rectangle centred at (cx, cy) rotated by angle (counter-clockwise order)."""
+    c, s = math.cos(angle), math.sin(angle)
+    return [(cx + x * c - y * s, cy + x * s + y * c) for x, y in ((-w / 2, -h / 2), (w / 2, -h / 2), (w / 2, h / 2), (-w / 2, h / 2))]
+
+
+# Head profiles: (radius factor, height) rings from the plate up, then the top height
+HEADS = {
+    "cylinder": {"rings": [(0.85, 0), (0.85, 1.0), (0.78, 1.1), (0.5, 1.2)], "top": 1.24},
+    "domed": {"rings": [(1, 0), (1, 0.3), (0.75, 0.5), (0.4, 0.6)], "top": 0.62},
+    "flat": {"rings": [(1, 0), (0.97, 0.06), (0.6, 0.12)], "top": 0.14},
+}
+
+
+def add_screw(part, x, y, d, style, head, angle, z):
     r = d / 2
+    H = HEADS.get(head, HEADS["domed"])
 
     def ring(rr, zz):
         return {"z": zz, "mat": "screw", "pt": lambda th: (x + rr * math.cos(th), y + rr * math.sin(th))}
-    ring_segment(part, [ring(r, z), ring(r, z + 0.3), ring(r * 0.75, z + 0.5), ring(r * 0.4, z + 0.6),
-                        {"z": z + 0.62, "center": True, "cx": x, "cy": y, "mat": "screw"}], 48)
-    L, w, z0, z1 = d * 0.62, d * 0.14, z + 0.4, z + 0.66
-    if style == "hex":
-        add_disc(part, "recess", x, y, d * 0.22, z0, z1, 6)
-    else:
-        add_box(part, "recess", x - L / 2, x + L / 2, y - w / 2, y + w / 2, z0, z1)
-        if style == "cross":
-            add_box(part, "recess", x - w / 2, x + w / 2, y - L / 2, y + L / 2, z0, z1)
+    ring_segment(part, [ring(r * f, z + h) for f, h in H["rings"]]
+                 + [{"z": z + H["top"], "center": True, "cx": x, "cy": y, "mat": "screw"}], 48)
+    # drive recess: dark slab sitting just into the head top
+    z0, z1 = z + H["top"] - 0.22, z + H["top"] + 0.04
+    L, w = d * 0.62, d * 0.14
+
+    def rect(rw, rh, a):
+        add_prism(part, "recess", x, y, rect_pts(x, y, rw, rh, a), z0, z1)
+    if style == "slot":
+        rect(L, w, angle)
+    elif style in ("cross", "pozidriv"):
+        rect(L, w, angle)
+        rect(L, w, angle + math.pi / 2)
+        if style == "pozidriv":
+            for k in range(4):
+                a = angle + math.pi / 4 + k * math.pi / 2
+                off = d * 0.16
+                add_prism(part, "recess", x + off * math.cos(a), y + off * math.sin(a),
+                          rect_pts(x + off * math.cos(a), y + off * math.sin(a), d * 0.12, d * 0.04, a), z0, z1)
+    elif style == "square":
+        rect(d * 0.34, d * 0.34, angle)
+    elif style == "hex":
+        pts = [(x + d * 0.25 * math.cos(angle + k * math.pi / 3), y + d * 0.25 * math.sin(angle + k * math.pi / 3))
+               for k in range(6)]
+        add_prism(part, "recess", x, y, pts, z0, z1)
+    elif style in ("torx", "torx-security"):
+        pts = []
+        for k in range(48):
+            a = k * math.pi * 2 / 48
+            rr = d * (0.21 + 0.055 * math.cos(6 * a))
+            pts.append((x + rr * math.cos(a + angle), y + rr * math.sin(a + angle)))
+        add_prism(part, "recess", x, y, pts, z0, z1)
+        if style == "torx-security":
+            add_disc(part, "screw", x, y, d * 0.06, z0, z1 + 0.02, 16)
+
+
+def screw_positions(a, b, ins, count):
+    """Corners, plus evenly spaced extra screws along the long edges (6 or 8 in total)."""
+    ex, ey = a - ins, b - ins
+    pts = [(-ex, -ey), (ex, -ey), (ex, ey), (-ex, ey)]
+    extra = 2 if count >= 8 else 1 if count >= 6 else 0
+    for i in range(1, extra + 1):
+        t = -1 + 2 * i / (extra + 1)
+        for side in (-1, 1):
+            pts.append((t * ex, side * ey) if a >= b else (side * ex, t * ey))
+    return pts
 
 
 def build_faceplate(fp):
@@ -309,20 +385,23 @@ def build_faceplate(fp):
     a, b = fp["width"] / 2, fp["height"] / 2
     add_rounded_box(plate, "plate", 0, 0, a, b, fp["cornerRadius"], 0, PLATE_T, fp["bevel"])
     sides, sw = None, 0
+    rise = max(fp["sides"]["height"], 0)
     if fp["sides"]["enabled"]:
         sides = new_part("sides")
         sw = max(fp["sides"]["width"], 1)
         for sx in (-1, 1):
-            add_rounded_box(sides, "wood", sx * (a + sw / 2), 0, sw / 2, b, min(1.5, sw / 2), 0, PLATE_T + SIDE_RISE, 1.0)
+            add_rounded_box(sides, "wood", sx * (a + sw / 2), 0, sw / 2, b, min(1.5, sw / 2), 0, PLATE_T + rise, 1.0)
     screws = None
     if fp["screws"]["enabled"]:
         screws = new_part("screws")
-        ins = fp["screws"]["inset"]
-        for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
-            add_screw(screws, sx * (a - ins), sy * (b - ins), fp["screws"]["diameter"], fp["screws"]["style"], PLATE_T)
+        sc = fp["screws"]
+        rnd = make_random(sc["seed"])
+        for x, y in screw_positions(a, b, sc["inset"], sc["count"]):
+            angle = rnd() * math.pi * 2 if sc["randomRotation"] else 0
+            add_screw(screws, x, y, sc["diameter"], sc["style"], sc["head"], angle, PLATE_T)
     parts = [p for p in (plate, sides, screws) if p and p["positions"]]
     return {"parts": parts, "width": fp["width"] + 2 * sw, "length": fp["height"],
-            "height": PLATE_T + (SIDE_RISE if sides else 0)}
+            "height": PLATE_T + (rise if sides else 0)}
 
 
 # ===== Public =====

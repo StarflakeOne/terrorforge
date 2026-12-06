@@ -12,13 +12,19 @@
     "sides": {
       "enabled": true,
       "width": 14.0,
+      "height": 3.0,
       "wood": "walnut"
     },
     "screws": {
       "enabled": true,
+      "count": 6,
+      "style": "torx",
+      "head": "cylinder",
+      "finish": "black",
       "diameter": 3.0,
       "inset": 4.5,
-      "style": "hex"
+      "randomRotation": true,
+      "seed": 1
     },
     "imageWidth": 800
   },

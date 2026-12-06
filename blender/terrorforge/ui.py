@@ -137,10 +137,14 @@ class TF_PT_main(bpy.types.Panel):
                                "faceplate.finish"))
             c = _section(lay, ui, "sides", "Wood Sides", toggle="faceplate.sides.enabled")
             if c:
-                _fields(c, p, ("faceplate.sides.width", "faceplate.sides.wood"))
+                _fields(c, p, ("faceplate.sides.width", "faceplate.sides.height", "faceplate.sides.wood"))
             c = _section(lay, ui, "screws", "Screws", toggle="faceplate.screws.enabled")
             if c:
-                _fields(c, p, ("faceplate.screws.style", "faceplate.screws.diameter", "faceplate.screws.inset"))
+                _fields(c, p, ("faceplate.screws.count", "faceplate.screws.style", "faceplate.screws.head",
+                               "faceplate.screws.finish", "faceplate.screws.diameter", "faceplate.screws.inset",
+                               "faceplate.screws.randomRotation"))
+                if p.faceplate__screws__randomRotation:
+                    _fields(c, p, ("faceplate.screws.seed",))
         elif knob:
             c = _section(lay, ui, "shape", "Shape")
             if c:

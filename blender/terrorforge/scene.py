@@ -258,7 +258,8 @@ def rebuild(context):
         _material(slot, p["materials"][slot])
     _plate_finish(p["faceplate"]["finish"])
     _wood_material(p["faceplate"]["sides"]["wood"])
-    _fixed_material("screw", (0.7, 0.7, 0.72), 1.0, 0.3)
+    sf = presets.LIBRARY["screwFinishes"].get(p["faceplate"]["screws"]["finish"], presets.LIBRARY["screwFinishes"]["chrome"])
+    _fixed_material("screw", sf["color"], sf["metallic"], sf["roughness"])
     _fixed_material("recess", (0.005, 0.005, 0.005), 0.0, 0.6)
     plate = p["type"] == "faceplate"
 

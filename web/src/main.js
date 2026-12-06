@@ -34,8 +34,6 @@ const EDITABLE = ["body", "insert", "skirt", "indicator", "plate"];
 const MAT_SLOTS = [...EDITABLE, "wood", "screw", "recess"];
 const mats = {};
 for (const slot of MAT_SLOTS) mats[slot] = new THREE.MeshPhysicalMaterial();
-Object.assign(mats.screw, { metalness: 1, roughness: 0.3 });
-mats.screw.color.setRGB(0.7, 0.7, 0.72);
 Object.assign(mats.recess, { metalness: 0, roughness: 0.6 });
 mats.recess.color.setRGB(0.005, 0.005, 0.005);
 Object.assign(mats.wood, { metalness: 0, roughness: 0.55, clearcoat: 0.3, clearcoatRoughness: 0.2 });
@@ -111,6 +109,9 @@ function syncMaterials() {
   mats.plate.bumpMap = finish === "smooth" ? null : TEX[finish];
   mats.plate.bumpScale = finish === "brushed" ? 0.6 : 0.12;
   mats.plate.needsUpdate = true;
+  const sf = LIBRARY.screwFinishes[state.faceplate.screws.finish] || LIBRARY.screwFinishes.chrome;
+  mats.screw.color.setRGB(...sf.color);
+  Object.assign(mats.screw, { metalness: sf.metallic, roughness: sf.roughness });
   mats.wood.map = woodTexture(state.faceplate.sides.wood);
   mats.wood.needsUpdate = true;
 }
@@ -352,11 +353,18 @@ const SECTIONS = [
     ["faceplate.finish", "Finish", [["brushed", "Brushed"], ["grain", "Grain"], ["smooth", "Smooth"]]]] },
   { title: "Wood Sides", when: PLATE, toggle: "faceplate.sides.enabled", fields: [
     ["faceplate.sides.width", "Width", 2, 60, 0.5, "mm"],
+    ["faceplate.sides.height", "Height", 0, 40, 0.1, "mm"],
     ["faceplate.sides.wood", "Wood", Object.entries(LIBRARY.woods).map(([k, v]) => [k, v.label]).sort((a, b) => a[1].localeCompare(b[1]))]] },
   { title: "Screws", when: PLATE, toggle: "faceplate.screws.enabled", fields: [
-    ["faceplate.screws.style", "Style", [["cross", "Cross"], ["hex", "Hex"], ["slot", "Slot"]]],
+    ["faceplate.screws.count", "Count", [[4, "4"], [6, "6"], [8, "8"]]],
+    ["faceplate.screws.style", "Drive", [["cross", "Cross"], ["hex", "Hex"], ["pozidriv", "Pozidriv"], ["slot", "Slot"],
+      ["square", "Square"], ["torx", "Torx"], ["torx-security", "Torx Security"]]],
+    ["faceplate.screws.head", "Head", [["cylinder", "Cylinder"], ["domed", "Domed"], ["flat", "Flat"]]],
+    ["faceplate.screws.finish", "Finish", Object.entries(LIBRARY.screwFinishes).map(([k, v]) => [k, v.label]).sort((a, b) => a[1].localeCompare(b[1]))],
     ["faceplate.screws.diameter", "Diameter", 1, 10, 0.1, "mm"],
-    ["faceplate.screws.inset", "Inset", 1, 30, 0.1, "mm"]] },
+    ["faceplate.screws.inset", "Inset", 1, 30, 0.1, "mm"],
+    ["faceplate.screws.randomRotation", "Random rotation", "check"],
+    ["faceplate.screws.seed", "Seed", 1, 9999, 1, "", p => p.faceplate.screws.randomRotation]] },
   { title: "Shape", when: KNOB, fields: [
     ["knob.baseDiameter", "Base diameter", 4, 40, 0.1, "mm"],
     ["knob.topDiameter", "Top diameter", 4, 40, 0.1, "mm"],
@@ -498,7 +506,8 @@ function selectControl(get, set, options) {
   const s = document.createElement("select");
   for (const [v, l] of options) s.add(new Option(l, v));
   s.value = get();
-  s.addEventListener("change", () => { set(s.value); changed(); });
+  const numeric = typeof get() === "number";
+  s.addEventListener("change", () => { set(numeric ? Number(s.value) : s.value); changed(); });
   return s;
 }
 

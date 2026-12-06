@@ -141,13 +141,19 @@
     "sides": {
       "enabled": false,
       "width": 14.0,
+      "height": 3.0,
       "wood": "walnut"
     },
     "screws": {
       "enabled": true,
+      "count": 4,
+      "style": "cross",
+      "head": "domed",
+      "finish": "chrome",
       "diameter": 3.2,
       "inset": 4.0,
-      "style": "cross"
+      "randomRotation": true,
+      "seed": 1
     },
     "imageWidth": 800
   },
