@@ -1,9 +1,9 @@
-// TerrorForge web designer: live 3D preview of knobs/sliders and filmstrip export.
+// TerrorForge web designer: live 3D preview of knobs, sliders and faceplates, and image export.
 
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { buildControl, frameExtent, valueTransform } from "./geometry.js";
-import { buildRing, buildScale, glowFor } from "./marks.js";
+import { buildRing, buildScale, buildTrack, glowFor } from "./marks.js";
 import { drawLayer } from "./marksCanvas.js";
 import { DEFAULTS, LIBRARY, PRESETS, VERSION } from "./presets.js";
 import { makeZip } from "./zip.js";
@@ -29,11 +29,77 @@ let state = merge(DEFAULTS, PRESETS.find(p => p.name === "TB-303 Style") || PRES
 let value = 0.5;
 
 // ===== Materials =====
-const MAT_SLOTS = ["body", "insert", "skirt", "indicator"];
+// Editable slots come from the preset; wood, screw and recess are fixed materials.
+const EDITABLE = ["body", "insert", "skirt", "indicator", "plate"];
+const MAT_SLOTS = [...EDITABLE, "wood", "screw", "recess"];
 const mats = {};
 for (const slot of MAT_SLOTS) mats[slot] = new THREE.MeshPhysicalMaterial();
+Object.assign(mats.screw, { metalness: 1, roughness: 0.3 });
+mats.screw.color.setRGB(0.7, 0.7, 0.72);
+Object.assign(mats.recess, { metalness: 0, roughness: 0.6 });
+mats.recess.color.setRGB(0.005, 0.005, 0.005);
+Object.assign(mats.wood, { metalness: 0, roughness: 0.55, clearcoat: 0.3, clearcoatRoughness: 0.2 });
+
+// Procedural textures (canvas): brushed streaks, powder-coat grain, wood grain
+function canvasTexture(w, h, fill, srgb) {
+  const c = Object.assign(document.createElement("canvas"), { width: w, height: h });
+  const ctx = c.getContext("2d");
+  const img = ctx.createImageData(w, h);
+  fill(img.data, w, h);
+  ctx.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+let seed = 1;
+const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+const TEX = {
+  brushed: canvasTexture(1024, 256, (d, w, h) => {
+    seed = 7;
+    for (let y = 0; y < h; y++) {
+      const row = rand();
+      for (let x = 0; x < w; x++) {
+        const v = 128 + (row - 0.5) * 120 + (rand() - 0.5) * 30;
+        const i = (y * w + x) * 4;
+        d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255;
+      }
+    }
+  }),
+  grain: canvasTexture(512, 512, (d, w, h) => {
+    seed = 11;
+    for (let i = 0; i < w * h * 4; i += 4) { d[i] = d[i + 1] = d[i + 2] = 128 + (rand() - 0.5) * 200; d[i + 3] = 255; }
+  }),
+};
+const woodTextures = {};
+function woodTexture(key) {
+  if (woodTextures[key]) return woodTextures[key];
+  const wd = LIBRARY.woods[key] || LIBRARY.woods.walnut;
+  const toS = c => c.map(v => 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055));
+  const L = toS(wd.light), D = toS(wd.dark);
+  seed = 5;
+  // grain runs along Y: growth rings meander slowly, fibres are fine per-column streaks
+  // frequencies are whole cycles per tile so the texture repeats without seams
+  const wobble = Array.from({ length: 6 }, () => [((1 + Math.floor(rand() * 5)) * Math.PI * 2) / 1024, rand() * 6.28, rand() * 0.7]);
+  const fibre = Array.from({ length: 256 }, () => rand());
+  return (woodTextures[key] = canvasTexture(256, 1024, (d, w, h) => {
+    for (let y = 0; y < h; y++) {
+      let shift = 0;
+      for (const [f, p, a] of wobble) shift += Math.sin(y * f + p) * a;
+      for (let x = 0; x < w; x++) {
+        const u = (x * 17 * Math.PI * 2) / 256 + shift;
+        const ring = Math.pow(0.5 + 0.5 * Math.sin(u + 1.4 * Math.sin((x * 5 * Math.PI * 2) / 256 + shift * 0.5)), 4);
+        const t = ring * 0.6 + fibre[x] * 0.25 + (rand() - 0.5) * 0.06;
+        const i = (y * w + x) * 4;
+        for (let k = 0; k < 3; k++) d[i + k] = L[k] + (D[k] - L[k]) * Math.min(1, Math.max(0, t));
+        d[i + 3] = 255;
+      }
+    }
+  }, true));
+}
+
 function syncMaterials() {
-  for (const slot of MAT_SLOTS) {
+  for (const slot of EDITABLE) {
     const m = state.materials[slot], mm = mats[slot];
     mm.color.setRGB(...m.color);
     mm.metalness = m.metallic;
@@ -41,6 +107,12 @@ function syncMaterials() {
     mm.clearcoat = m.coat;
     mm.clearcoatRoughness = 0.08;
   }
+  const finish = state.faceplate.finish;
+  mats.plate.bumpMap = finish === "smooth" ? null : TEX[finish];
+  mats.plate.bumpScale = finish === "brushed" ? 0.6 : 0.12;
+  mats.plate.needsUpdate = true;
+  mats.wood.map = woodTexture(state.faceplate.sides.wood);
+  mats.wood.needsUpdate = true;
 }
 
 // ===== Environment =====
@@ -117,10 +189,14 @@ function rebuild() {
   const geos = built.parts.map(part => {
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(part.positions, 3));
+    // planar UVs (texture repeats every 100 mm) for the procedural textures
+    const uv = [];
+    for (let i = 0; i < part.positions.length; i += 3) uv.push(part.positions[i] / 100, part.positions[i + 1] / 100);
+    g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
     const index = [];
     for (const [mat, ids] of Object.entries(part.groups)) {
       g.addGroup(index.length, ids.length, MAT_SLOTS.indexOf(mat));
-      index.push(...ids);
+      for (const id of ids) index.push(id);
     }
     g.setIndex(index);
     g.computeVertexNormals();
@@ -160,12 +236,27 @@ function applyLighting() {
     v.fill.intensity = L.fill.intensity * 2.6;
     v.scene.environmentIntensity = L.environment;
   }
+  const plate = state.type === "faceplate";
   views.orbit.panelMat.color.setRGB(...state.lighting.panelColor);
-  views.top.panel.visible = state.export.shadow;
+  views.orbit.panel.visible = !plate;
+  views.top.panel.visible = state.export.shadow && !plate;
   topCam.left = -ext.w / 2; topCam.right = ext.w / 2;
   topCam.top = ext.h / 2; topCam.bottom = -ext.h / 2;
   topCam.updateProjectionMatrix();
+  frameOrbit(size);
+}
+
+// Keep the orbit view direction but move the camera when the subject size changes a lot
+let framedSize = 0;
+function frameOrbit(size) {
   controls.target.set(0, 0, built.height * 0.4);
+  if (framedSize && Math.abs(size - framedSize) / framedSize < 0.25) return;
+  framedSize = size;
+  const dir = orbitCam.position.clone().sub(controls.target).normalize();
+  orbitCam.position.copy(controls.target).addScaledVector(dir, Math.max(size * 3.4, 110));
+  orbitCam.far = size * 40;
+  orbitCam.near = size / 100;
+  orbitCam.updateProjectionMatrix();
 }
 
 function applyValue() {
@@ -178,14 +269,16 @@ function applyValue() {
 }
 
 // ===== Marks (scale + value ring) =====
-const hasMarks = () => state.type === "knob" && (state.knob.scale.enabled || state.knob.ring.enabled);
+const hasMarks = () => (state.type === "knob" && (state.knob.scale.enabled || state.knob.ring.enabled))
+  || (state.type === "slider" && (state.slider.track.enabled || state.slider.scale.enabled || state.slider.light.enabled));
 
-// Draw scale and ring for value v on a canvas covering the frame extent
-function paintMarks(ctx, v, layers = ["scale", "ring"]) {
+// Draw marks layers for value v on a canvas covering the frame extent ("ring" is the slider value light too)
+function paintMarks(ctx, v, layers = ["track", "scale", "ring"]) {
   const { width: w, height: h } = ctx.canvas;
   ctx.clearRect(0, 0, w, h);
   if (!hasMarks()) return;
   const s = w / frameExtent(state, built).w;
+  if (layers.includes("track")) drawLayer(ctx, buildTrack(state), s, w / 2, h / 2, null);
   if (layers.includes("scale")) drawLayer(ctx, buildScale(state), s, w / 2, h / 2, null);
   if (layers.includes("ring")) drawLayer(ctx, buildRing(state, v), s, w / 2, h / 2, glowFor(state));
 }
@@ -246,10 +339,24 @@ function loop() {
 // ===== UI =====
 const $ = id => document.getElementById(id);
 const sidebar = $("sidebar");
-const KNOB = p => p.type === "knob", SLIDER = p => p.type === "slider";
+const KNOB = p => p.type === "knob", SLIDER = p => p.type === "slider", PLATE = p => p.type === "faceplate";
+const CONTROL = p => p.type !== "faceplate";
 
 // [path, label, min, max, step, unit]
 const SECTIONS = [
+  { title: "Shape", when: PLATE, fields: [
+    ["faceplate.width", "Width", 20, 600, 0.5, "mm"],
+    ["faceplate.height", "Height", 20, 400, 0.5, "mm"],
+    ["faceplate.cornerRadius", "Corner radius", 0, 20, 0.1, "mm"],
+    ["faceplate.bevel", "Edge rounding", 0, 1.8, 0.05, "mm"],
+    ["faceplate.finish", "Finish", [["brushed", "Brushed"], ["grain", "Grain"], ["smooth", "Smooth"]]]] },
+  { title: "Wood Sides", when: PLATE, toggle: "faceplate.sides.enabled", fields: [
+    ["faceplate.sides.width", "Width", 2, 60, 0.5, "mm"],
+    ["faceplate.sides.wood", "Wood", Object.entries(LIBRARY.woods).map(([k, v]) => [k, v.label]).sort((a, b) => a[1].localeCompare(b[1]))]] },
+  { title: "Screws", when: PLATE, toggle: "faceplate.screws.enabled", fields: [
+    ["faceplate.screws.style", "Style", [["cross", "Cross"], ["hex", "Hex"], ["slot", "Slot"]]],
+    ["faceplate.screws.diameter", "Diameter", 1, 10, 0.1, "mm"],
+    ["faceplate.screws.inset", "Inset", 1, 30, 0.1, "mm"]] },
   { title: "Shape", when: KNOB, fields: [
     ["knob.baseDiameter", "Base diameter", 4, 40, 0.1, "mm"],
     ["knob.topDiameter", "Top diameter", 4, 40, 0.1, "mm"],
@@ -308,17 +415,41 @@ const SECTIONS = [
   { title: "Indicator", when: SLIDER, fields: [
     ["slider.indicator.style", "Style", [["line", "Line"], ["none", "None"]]],
     ["slider.indicator.width", "Width", 0.1, 4, 0.05, "mm"]] },
+  { title: "Track", when: SLIDER, toggle: "slider.track.enabled", fields: [
+    ["slider.track.width", "Width", 0.5, 10, 0.05, "mm"],
+    ["slider.track.color", "Color", "color"]] },
+  { title: "Scale", when: SLIDER, toggle: "slider.scale.enabled", fields: [
+    ["slider.scale.style", "Style", [["dots", "Dots"], ["numbers", "Numbers"], ["ticks", "Ticks"]]],
+    ["slider.scale.side", "Side", [["both", "Both"], ["left", "Left"], ["right", "Right"]]],
+    ["slider.scale.count", "Count", 2, 41, 1, ""],
+    ["slider.scale.minor", "Minor marks", 0, 9, 1, "", p => ["dots", "ticks"].includes(p.slider.scale.style)],
+    ["slider.scale.gap", "Gap", 0, 10, 0.05, "mm"],
+    ["slider.scale.size", "Size", 0.3, 6, 0.05, "mm"],
+    ["slider.scale.width", "Line width", 0.05, 2, 0.05, "mm", p => ["numbers", "ticks"].includes(p.slider.scale.style)],
+    ["slider.scale.numberFrom", "From", -1000, 1000, 0.1, "", p => p.slider.scale.style === "numbers"],
+    ["slider.scale.numberTo", "To", -1000, 1000, 0.1, "", p => p.slider.scale.style === "numbers"],
+    ["slider.scale.color", "Color", "color"]] },
+  { title: "Value Light", when: SLIDER, toggle: "slider.light.enabled", fields: [
+    ["slider.light.style", "Style", [["bar", "Bar"], ["leds", "LEDs"]]],
+    ["slider.light.mode", "Mode", [["bipolar", "Bipolar"], ["pointer", "Pointer"], ["unipolar", "Unipolar"]]],
+    ["slider.light.count", "Count", 2, 64, 1, ""],
+    ["slider.light.width", "Width", 0.2, 6, 0.05, "mm"],
+    ["slider.light.onColor", "On color", "color"],
+    ["slider.light.offColor", "Off color", "color"],
+    ["slider.light.offOpacity", "Off opacity", 0, 1, 0.01, ""],
+    ["slider.light.glow", "Glow", 0, 1, 0.01, ""]] },
   { title: "Materials", materials: true },
   { title: "Lighting", fields: [
     ["lighting.preset", "Preset", Object.entries(LIBRARY.lighting).map(([k, v]) => [k, v.label]).sort((a, b) => a[1].localeCompare(b[1]))],
     ["lighting.panelColor", "Preview panel", "color"]] },
   { title: "Export", fields: [
-    ["export.frames", "Frames", 2, 256, 1, ""],
+    ["export.frames", "Frames", 2, 256, 1, "", CONTROL],
     ["export.angleRange", "Rotation range", 30, 360, 1, "°", KNOB],
-    ["export.size", "Frame width (1x)", 16, 512, 1, "px"],
-    ["export.margin", "Margin", 0, 10, 0.1, "mm"],
+    ["export.size", "Frame width (1x)", 16, 512, 1, "px", CONTROL],
+    ["faceplate.imageWidth", "Image width (1x)", 100, 4000, 1, "px", PLATE],
+    ["export.margin", "Margin", 0, 10, 0.1, "mm", CONTROL],
     ["export.scales", "Scales", "scales"],
-    ["export.shadow", "Shadow", "check"],
+    ["export.shadow", "Shadow", "check", 0, 0, "", CONTROL],
     ["export.combined", "Combined strip", "check", 0, 0, "", p => hasMarks()]] },
 ];
 
@@ -442,14 +573,14 @@ function buildSidebar() {
   head.append(row("Name", name));
   const seg = document.createElement("div");
   seg.className = "seg";
-  for (const [t, l] of [["knob", "Knob"], ["slider", "Slider"]]) {
+  for (const [t, l] of [["faceplate", "Faceplate"], ["knob", "Knob"], ["slider", "Slider"]]) {
     const b = document.createElement("button");
     b.textContent = l;
     b.className = state.type === t ? "on" : "";
     b.addEventListener("click", () => { state.type = t; buildSidebar(); changed(); });
     seg.append(b);
   }
-  head.append(row("Type", seg));
+  head.append(seg);
   sidebar.append(head);
 
   for (const sec of SECTIONS) {
@@ -465,7 +596,9 @@ function buildSidebar() {
       h.prepend(c);
       if (!c.checked) { sidebar.append(el); continue; }
     }
-    if (sec.materials) {
+    if (sec.materials && PLATE(state)) {
+      el.append(materialEditor("plate", "Plate"));
+    } else if (sec.materials) {
       el.append(materialEditor("body", "Body"));
       if (KNOB(state) && state.knob.insert.enabled) el.append(materialEditor("insert", "Insert"));
       if (KNOB(state) && state.knob.skirt.enabled) el.append(materialEditor("skirt", "Skirt"));
@@ -522,15 +655,17 @@ valueIn.addEventListener("input", () => { value = +valueIn.value; applyValue(); 
 
 function frameSizes() {
   const ext = frameExtent(state, built);
+  const base = PLATE(state) ? state.faceplate.imageWidth : state.export.size;
   return state.export.scales.map(s => {
-    const w = Math.round(state.export.size * s);
+    const w = Math.round(base * s);
     return { scale: s, w, h: Math.round(w * ext.h / ext.w) };
   });
 }
 function updateInfo() {
   if (!built) return;
-  const frame = Math.round(value * (state.export.frames - 1));
   const sizes = frameSizes().map(f => `${f.scale}x: ${f.w}×${f.h} px`).join(" · ");
+  if (PLATE(state)) { $("info").textContent = sizes; return; }
+  const frame = Math.round(value * (state.export.frames - 1));
   $("info").textContent = `Frame ${frame + 1} / ${state.export.frames}  ·  ${sizes}`;
 }
 
@@ -540,21 +675,32 @@ const overlay = $("overlay");
 const canvasOf = (w, h) => Object.assign(document.createElement("canvas"), { width: w, height: h });
 const pngBytes = async c => new Uint8Array(await (await new Promise(res => c.toBlob(res, "image/png"))).arrayBuffer());
 
-// Layers in stacking order (bottom to top); every layer uses the same frame size
+// Layers in stacking order (bottom to top); every layer uses the same frame size.
+// "marks" names the marks layer drawn by paintMarks(); the control layer is the 3D render.
 function exportLayers() {
+  if (PLATE(state)) return [{ name: "faceplate", frames: 1, suffix: "" }];
+  const frames = state.export.frames;
   const out = [];
-  if (state.type === "knob" && state.knob.scale.enabled) out.push({ name: "scale", frames: 1, suffix: "_scale" });
-  if (state.type === "knob" && state.knob.ring.enabled) out.push({ name: "ring", frames: state.export.frames, suffix: "_ring" });
-  out.push({ name: "knob", frames: state.export.frames, suffix: "" });
+  const add = (on, name, n, suffix, marks) => on && out.push({ name, frames: n, suffix, marks });
+  if (KNOB(state)) {
+    add(state.knob.scale.enabled, "scale", 1, "_scale", "scale");
+    add(state.knob.ring.enabled, "ring", frames, "_ring", "ring");
+  } else {
+    add(state.slider.track.enabled, "track", 1, "_track", "track");
+    add(state.slider.scale.enabled, "scale", 1, "_scale", "scale");
+    add(state.slider.light.enabled, "light", frames, "_light", "ring");
+  }
+  out.push({ name: "control", frames, suffix: "" });
   return out;
 }
 
 $("export").addEventListener("click", async () => {
   const sizes = frameSizes();
-  const frames = state.export.frames;
+  const layers = exportLayers();
+  const frames = layers[layers.length - 1].frames;
   const tooTall = sizes.find(f => f.h * frames > MAX_CANVAS);
   if (tooTall) {
-    alert(`The ${tooTall.scale}x filmstrip would be ${tooTall.h * frames} px tall (browser limit ${MAX_CANVAS} px). Reduce frames, frame width or scales.`);
+    alert(`The ${tooTall.scale}x image would be ${tooTall.h * frames} px tall (browser limit ${MAX_CANVAS} px). Reduce frames, width or scales.`);
     return;
   }
   exporting = true;
@@ -562,8 +708,8 @@ $("export").addEventListener("click", async () => {
   const r = views.top.renderer;
   const keep = value;
   const files = [];
-  const layers = exportLayers();
-  const combined = state.export.combined && hasMarks();
+  const combined = state.export.combined && hasMarks() && !PLATE(state);
+  const top = layers[layers.length - 1].name;
   try {
     for (const f of sizes) {
       r.setPixelRatio(1);
@@ -573,21 +719,24 @@ $("export").addEventListener("click", async () => {
       if (combined) strips.combined = canvasOf(f.w, f.h * frames);
       const frame = canvasOf(f.w, f.h);
       const fctx = frame.getContext("2d");
-      if (strips.scale) paintMarks(strips.scale.getContext("2d"), 0, ["scale"]);
+      for (const L of layers) if (L.marks && L.frames === 1) paintMarks(strips[L.name].getContext("2d"), 0, [L.marks]);
       for (let i = 0; i < frames; i++) {
-        value = i / (frames - 1);
+        value = frames > 1 ? i / (frames - 1) : 0.5;
         applyValue();
         r.render(views.top.scene, topCam);
-        strips.knob.getContext("2d").drawImage(r.domElement, 0, i * f.h);
-        if (strips.ring) {
-          paintMarks(fctx, value, ["ring"]);
-          strips.ring.getContext("2d").drawImage(frame, 0, i * f.h);
-        }
-        if (combined) {
-          const cctx = strips.combined.getContext("2d");
-          if (strips.scale) cctx.drawImage(strips.scale, 0, i * f.h);
-          if (strips.ring) cctx.drawImage(frame, 0, i * f.h);
-          cctx.drawImage(r.domElement, 0, i * f.h);
+        const cctx = combined && strips.combined.getContext("2d");
+        for (const L of layers) {
+          const dst = strips[L.name].getContext("2d");
+          if (!L.marks) {
+            dst.drawImage(r.domElement, 0, i * f.h);
+            if (cctx) cctx.drawImage(r.domElement, 0, i * f.h);
+          } else if (L.frames === 1) {
+            if (cctx) cctx.drawImage(strips[L.name], 0, i * f.h);
+          } else {
+            paintMarks(fctx, value, [L.marks]);
+            dst.drawImage(frame, 0, i * f.h);
+            if (cctx) cctx.drawImage(frame, 0, i * f.h);
+          }
         }
         if (i % 8 === 0) {
           overlay.textContent = `Rendering ${f.scale}x … ${i + 1} / ${frames}`;
@@ -604,8 +753,8 @@ $("export").addEventListener("click", async () => {
       type: state.type,
       frames,
       orientation: "vertical",
-      angleRange: state.type === "knob" ? state.export.angleRange : null,
-      travelMM: state.type === "slider" ? state.slider.travel : null,
+      angleRange: KNOB(state) ? state.export.angleRange : null,
+      travelMM: SLIDER(state) ? state.slider.travel : null,
       sizes: sizes.map(f => ({ scale: f.scale, frameWidth: f.w, frameHeight: f.h })),
       layers: layers.map(L => ({ name: L.name, frames: L.frames, images: images(L.suffix) })),
       combined: combined ? { frames, images: images("_combined") } : null,
@@ -613,7 +762,7 @@ $("export").addEventListener("click", async () => {
     const enc = new TextEncoder();
     files.push({ name: "manifest.json", data: enc.encode(JSON.stringify(manifest, null, 2)) });
     files.push({ name: `${slug()}.json`, data: enc.encode(presetJSON()) });
-    download(makeZip(files), `${slug()}_filmstrip.zip`);
+    download(makeZip(files), `${slug()}_${top === "faceplate" ? "faceplate" : "filmstrip"}.zip`);
   } finally {
     value = keep;
     applyValue();

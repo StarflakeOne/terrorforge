@@ -1,4 +1,4 @@
-"""TerrorForge marks: the printed scale and the value ring around a knob.
+"""TerrorForge marks: printed scales, value rings (knobs), and track + value light (sliders).
 
 Line-by-line port of web/src/marks.js: builds flat 2D primitives in millimetres
 (origin = knob centre, Y up). marks_raster.py draws them. Change both files together.
@@ -41,9 +41,13 @@ def format_number(v, decimals):
     return s[1:] if s.startswith("-") and float(s) == 0 else s
 
 
+def text_width(text, h):
+    return (len(text) - 1) * ADVANCE * h + 0.6 * h
+
+
 def text_strokes(text, x, y, h):
     """Polylines for a text string centred at (x, y) with glyph height h."""
-    w = (len(text) - 1) * ADVANCE * h + 0.6 * h
+    w = text_width(text, h)
     x0, y0 = x - w / 2, y - h / 2
     out = []
     for i, ch in enumerate(text):
@@ -67,18 +71,46 @@ def radii(k):
             "scaleInner": scale_inner, "scaleOuter": scale_inner + scale["size"]}
 
 
-def marks_radius(preset):
-    """Outermost radius used by marks (including glow), or 0 when no marks are enabled."""
-    if preset["type"] != "knob":
-        return 0
-    k = preset["knob"]
-    r = radii(k)
-    out = 0
-    if k["ring"]["enabled"]:
-        out = max(out, r["ringOuter"] + k["ring"]["glow"] * k["ring"]["size"] * 1.5)
-    if k["scale"]["enabled"]:
-        out = max(out, r["scaleOuter"])
-    return out
+def scale_labels(s, n):
+    """Scale labels (text) for n marks between numberFrom and numberTo."""
+    step = (s["numberTo"] - s["numberFrom"]) / (n - 1)
+    ints = float(s["numberFrom"]).is_integer() and float(step).is_integer()
+    return [format_number(s["numberFrom"] + step * i, 0 if ints else 1) for i in range(n)]
+
+
+TRACK_RIM = 0.35
+
+
+def marks_extent(preset):
+    """Half extents [x, y] (mm) used by marks around the control centre (including glow), [0, 0] when none."""
+    if preset["type"] == "knob":
+        k = preset["knob"]
+        r = radii(k)
+        out = 0
+        if k["ring"]["enabled"]:
+            out = max(out, r["ringOuter"] + k["ring"]["glow"] * k["ring"]["size"] * 1.5)
+        if k["scale"]["enabled"]:
+            out = max(out, r["scaleOuter"])
+        return [out, out]
+    if preset["type"] != "slider":
+        return [0, 0]
+    sl = preset["slider"]
+    half = sl["travel"] / 2
+    hx = hy = 0
+    if sl["track"]["enabled"]:
+        hx = sl["track"]["width"] / 2 + TRACK_RIM
+        hy = half + sl["track"]["width"] / 2 + TRACK_RIM
+    if sl["light"]["enabled"]:
+        g = sl["light"]["glow"] * sl["light"]["width"] * 1.5
+        hx = max(hx, sl["light"]["width"] / 2 + g)
+        hy = max(hy, half + sl["light"]["width"] / 2 + g)
+    if sl["scale"]["enabled"]:
+        s = sl["scale"]
+        n = max(2, round(s["count"]))
+        reach = max(text_width(t, s["size"]) for t in scale_labels(s, n)) if s["style"] == "numbers" else s["size"]
+        hx = max(hx, sl["width"] / 2 + s["gap"] + reach)
+        hy = max(hy, half + (s["width"] / 2 if s["style"] == "ticks" else s["size"] / 2))
+    return [hx, hy]
 
 
 def angle_at(preset, v):
@@ -97,7 +129,39 @@ def arc_points(r, a0, a1):
 
 
 # ===== Scale =====
+def build_slider_scale(sl):
+    s = sl["scale"]
+    n = max(2, round(s["count"]))
+    minor = max(0, round(s["minor"]))
+    steps = (n - 1) * (minor + 1)
+    sides = [-1] if s["side"] == "left" else [1] if s["side"] == "right" else [-1, 1]
+    x0 = sl["width"] / 2 + s["gap"]
+    labels = scale_labels(s, n)
+    out = []
+    for i in range(steps + 1):
+        major = i % (minor + 1) == 0
+        y = -sl["travel"] / 2 + sl["travel"] * i / steps
+        for side in sides:
+            if s["style"] == "ticks":
+                ln = s["size"] if major else s["size"] * 0.55
+                out.append({"kind": "box", "x": side * (x0 + ln / 2), "y": y,
+                            "w": s["width"] if major else s["width"] * 0.8, "h": ln, "angle": math.pi / 2,
+                            "radius": 0, "color": s["color"], "alpha": 1, "lit": False})
+            elif s["style"] == "dots":
+                d = s["size"] if major else s["size"] * 0.6
+                out.append({"kind": "circle", "x": side * (x0 + s["size"] / 2), "y": y, "r": d / 2,
+                            "color": s["color"], "alpha": 1, "led": None, "lit": False})
+            elif s["style"] == "numbers" and major:
+                text = labels[i // (minor + 1)]
+                for pts in text_strokes(text, side * (x0 + text_width(text, s["size"]) / 2), y, s["size"]):
+                    out.append({"kind": "stroke", "pts": pts, "width": s["width"], "color": s["color"], "alpha": 1,
+                                "lit": False})
+    return out
+
+
 def build_scale(preset):
+    if preset["type"] == "slider":
+        return build_slider_scale(preset["slider"]) if preset["slider"]["scale"]["enabled"] else []
     if preset["type"] != "knob" or not preset["knob"]["scale"]["enabled"]:
         return []
     s = preset["knob"]["scale"]
@@ -107,6 +171,7 @@ def build_scale(preset):
     out = []
     color = s["color"]
     steps = (n - 1) * (minor + 1)
+    labels = scale_labels(s, n)
     for i in range(steps + 1):
         major = i % (minor + 1) == 0
         a = angle_at(preset, i / steps)
@@ -128,11 +193,8 @@ def build_scale(preset):
             out.append({"kind": "poly", "pts": [tip, [bx + tx, by + ty], [bx - tx, by - ty]], "color": color,
                         "alpha": 1, "lit": False})
         elif s["style"] == "numbers" and major:
-            step = (s["numberTo"] - s["numberFrom"]) / (n - 1)
-            ints = float(s["numberFrom"]).is_integer() and float(step).is_integer()
-            v = s["numberFrom"] + step * (i / (minor + 1))
-            text = format_number(v, 0 if ints else 1)
-            text_w = (len(text) - 1) * ADVANCE * s["size"] + 0.6 * s["size"]
+            text = labels[i // (minor + 1)]
+            text_w = text_width(text, s["size"])
             # keep the text clear of the inner radius whatever its width
             rr = r["scaleInner"] + max(s["size"], text_w) / 2
             x, y = polar(rr, a)
@@ -142,14 +204,70 @@ def build_scale(preset):
     return out
 
 
-# ===== Value ring =====
+# ===== Lit ranges =====
 def lit_range(mode, v):
     if mode == "bipolar":
         return min(v, 0.5), max(v, 0.5)
     return 0, v
 
 
+# ===== Slider track + value light =====
+def build_track(preset):
+    if preset["type"] != "slider" or not preset["slider"]["track"]["enabled"]:
+        return []
+    t = preset["slider"]["track"]
+    ln = preset["slider"]["travel"] + t["width"]
+    rim = [min(1, c + 0.06) for c in t["color"]]
+    return [
+        {"kind": "box", "x": 0, "y": 0, "w": t["width"] + 2 * TRACK_RIM, "h": ln + 2 * TRACK_RIM, "angle": 0,
+         "radius": t["width"] / 2 + TRACK_RIM, "color": rim, "alpha": 1, "lit": False},
+        {"kind": "box", "x": 0, "y": 0, "w": t["width"], "h": ln, "angle": 0, "radius": t["width"] / 2,
+         "color": t["color"], "alpha": 1, "lit": False},
+    ]
+
+
+def build_light(sl, value):
+    g = sl["light"]
+    v = clamp(value, 0, 1)
+
+    def y_at(u):
+        return -sl["travel"] / 2 + sl["travel"] * u
+    lw = g["width"]
+    out = []
+    if g["style"] == "bar":
+        out.append({"kind": "box", "x": 0, "y": 0, "w": lw, "h": sl["travel"], "angle": 0, "radius": lw * 0.3,
+                    "color": g["offColor"], "alpha": g["offOpacity"], "lit": False})
+        span = 1 / max(1, round(g["count"]) - 1)
+        if g["mode"] == "pointer":
+            lo, hi = clamp(v - span / 2, 0, 1), clamp(v + span / 2, 0, 1)
+        else:
+            lo, hi = lit_range(g["mode"], v)
+        if hi > lo + 1e-6:
+            out.append({"kind": "box", "x": 0, "y": (y_at(lo) + y_at(hi)) / 2, "w": lw, "h": (hi - lo) * sl["travel"],
+                        "angle": 0, "radius": min(lw * 0.3, (hi - lo) * sl["travel"] / 2), "color": g["onColor"],
+                        "alpha": 1, "lit": True})
+        return out
+    n = max(2, round(g["count"]))
+    k = math.floor(v * (n - 1) + 0.5)
+    c = (n - 1) / 2
+    h = sl["travel"] / (n - 1) * 0.6
+    for i in range(n):
+        if g["mode"] == "pointer":
+            lit = i == k
+        elif g["mode"] == "bipolar":
+            lit = min(k, c) <= i <= max(k, c)
+        else:
+            lit = i <= k
+        out.append({"kind": "box", "x": 0, "y": y_at(i / (n - 1)), "w": lw, "h": h, "angle": 0,
+                    "radius": min(lw, h) * 0.15, "color": g["onColor"] if lit else g["offColor"],
+                    "alpha": 1 if lit else g["offOpacity"], "lit": lit})
+    return out
+
+
+# ===== Value ring (knobs) / value light (sliders) =====
 def build_ring(preset, value):
+    if preset["type"] == "slider":
+        return build_light(preset["slider"], value) if preset["slider"]["light"]["enabled"] else []
     if preset["type"] != "knob" or not preset["knob"]["ring"]["enabled"]:
         return []
     g = preset["knob"]["ring"]
@@ -195,5 +313,7 @@ def build_ring(preset, value):
 
 def glow_for(preset):
     """Glow settings shared by both rasterizers (all in mm)."""
-    g = preset["knob"]["ring"]
-    return {"sigma": g["size"] * 0.6, "strength": min(1, g["glow"] * 1.6), "color": g["onColor"]}
+    slider = preset["type"] == "slider"
+    g = preset["slider"]["light"] if slider else preset["knob"]["ring"]
+    size = g["width"] if slider else g["size"]
+    return {"sigma": size * 0.6, "strength": min(1, g["glow"] * 1.6), "color": g["onColor"]}

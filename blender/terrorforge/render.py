@@ -64,12 +64,36 @@ def output_dir(props):
 
 
 # ===== Render =====
+def export_layers(p):
+    """Layers in stacking order (bottom to top); every layer uses the same frame size.
+    "marks" names the marks layer drawn by scene.draw_marks(); the control layer is the 3D render."""
+    if p["type"] == "faceplate":
+        return [{"name": "faceplate", "frames": 1, "suffix": "", "marks": None}]
+    frames = p["export"]["frames"]
+    out = []
+
+    def add(on, name, n, suffix, marks):
+        if on:
+            out.append({"name": name, "frames": n, "suffix": suffix, "marks": marks})
+    if p["type"] == "knob":
+        add(p["knob"]["scale"]["enabled"], "scale", 1, "_scale", "scale")
+        add(p["knob"]["ring"]["enabled"], "ring", frames, "_ring", "ring")
+    else:
+        sl = p["slider"]
+        add(sl["track"]["enabled"], "track", 1, "_track", "track")
+        add(sl["scale"]["enabled"], "scale", 1, "_scale", "scale")
+        add(sl["light"]["enabled"], "light", frames, "_light", "ring")
+    out.append({"name": "control", "frames": frames, "suffix": "", "marks": None})
+    return out
+
+
 def render_filmstrip(context):
     props = context.scene.terrorforge
     p, built = scene.rebuild(context)
     sizes = scene.frame_sizes(p, built)
     big = max(sizes, key=lambda s: s["w"])
-    frames = p["export"]["frames"]
+    layers = export_layers(p)
+    frames = layers[-1]["frames"]
     sc = context.scene
     r = sc.render
 
@@ -83,21 +107,15 @@ def render_filmstrip(context):
     folder = os.path.join(output_dir(props), slug(p["name"]))
     os.makedirs(folder, exist_ok=True)
     tmp = os.path.join(tempfile.gettempdir(), "terrorforge_frame.png")
-    knob = p["type"] == "knob"
-    # layers in stacking order (bottom to top); every layer uses the same frame size
-    layers = []
-    if knob and p["knob"]["scale"]["enabled"]:
-        layers.append({"name": "scale", "frames": 1, "suffix": "_scale"})
-    if knob and p["knob"]["ring"]["enabled"]:
-        layers.append({"name": "ring", "frames": frames, "suffix": "_ring"})
-    layers.append({"name": "knob", "frames": frames, "suffix": ""})
-    combined = p["export"]["combined"] and scene.has_marks(p)
+    combined = p["export"]["combined"] and scene.has_marks(p) and p["type"] != "faceplate"
     names = [L["name"] for L in layers] + (["combined"] if combined else [])
-    strips = {(n, s["scale"]): np.zeros((s["h"] * (1 if n == "scale" else frames), s["w"], 4), np.float32)
-              for n in names for s in sizes}
-    for s in sizes:
-        if ("scale", s["scale"]) in strips:
-            strips[("scale", s["scale"])][:] = scene.draw_marks(p, 0, s["w"], s["h"], ("scale",))
+    nframes = {L["name"]: L["frames"] for L in layers}
+    nframes["combined"] = frames
+    strips = {(n, s["scale"]): np.zeros((s["h"] * nframes[n], s["w"], 4), np.float32) for n in names for s in sizes}
+    for L in layers:
+        if L["marks"] and L["frames"] == 1:
+            for s in sizes:
+                strips[(L["name"], s["scale"])][:] = scene.draw_marks(p, 0, s["w"], s["h"], (L["marks"],))
 
     wm = context.window_manager
     wm.progress_begin(0, frames)
@@ -113,20 +131,27 @@ def render_filmstrip(context):
         sc.cycles.use_denoising = True
         sc.view_settings.view_transform = "AgX"
         for i in range(frames):
-            props.value = i / (frames - 1)
+            v = i / (frames - 1) if frames > 1 else 0.5
+            props.value = v
             bpy.ops.render.render(write_still=True)
             frame = _load_png(tmp)
             for s in sizes:
                 rows = slice(i * s["h"], (i + 1) * s["h"])
-                img = resample(frame, s["h"], s["w"])
-                strips[("knob", s["scale"])][rows] = img
-                below = strips.get(("scale", s["scale"]), np.zeros_like(img))
-                if ("ring", s["scale"]) in strips:
-                    ring = scene.draw_marks(p, i / (frames - 1), s["w"], s["h"], ("ring",))
-                    strips[("ring", s["scale"])][rows] = ring
-                    below = marks_raster.over(ring, below)
+                stack = np.zeros((s["h"], s["w"], 4), np.float32)
+                for L in layers:
+                    key = (L["name"], s["scale"])
+                    if not L["marks"]:
+                        img = resample(frame, s["h"], s["w"])
+                        strips[key][rows] = img
+                    elif L["frames"] == 1:
+                        img = strips[key]
+                    else:
+                        img = scene.draw_marks(p, v, s["w"], s["h"], (L["marks"],))
+                        strips[key][rows] = img
+                    if combined:
+                        stack = marks_raster.over(img, stack)
                 if combined:
-                    strips[("combined", s["scale"])][rows] = marks_raster.over(img, below)
+                    strips[("combined", s["scale"])][rows] = stack
             wm.progress_update(i + 1)
             print(f"TerrorForge: frame {i + 1}/{frames}")
         name = slug(p["name"])

@@ -17,7 +17,7 @@ from terrorforge import geometry, marks  # noqa: E402
 
 JS = """
 import { buildControl, frameExtent } from "./web/src/geometry.js";
-import { buildRing, buildScale } from "./web/src/marks.js";
+import { buildRing, buildScale, buildTrack } from "./web/src/marks.js";
 import { DEFAULTS, PRESETS } from "./web/src/presets.js";
 const merge = (a, b) => { const o = structuredClone(a); for (const [k, v] of Object.entries(b || {}))
   o[k] = v && typeof v === "object" && !Array.isArray(v) && o[k] ? merge(o[k], v) : v; return o; };
@@ -35,6 +35,17 @@ for (const p of PRESETS) {
     for (const style of SCALES) {
       const t = structuredClone(s); Object.assign(t.knob.scale, { enabled: true, style, minor: 1, numberFrom: -5, numberTo: 5 });
       marks.push(buildScale(t));
+    }
+  }
+  if (s.type === "slider") {
+    for (const mode of MODES) for (const style of ["bar", "leds"]) for (const v of [0, 0.31, 0.5, 0.77, 1]) {
+      const t = structuredClone(s); Object.assign(t.slider.light, { enabled: true, mode, style });
+      marks.push(buildRing(t, v));
+    }
+    for (const style of ["dots", "numbers", "ticks"]) for (const side of ["both", "left", "right"]) {
+      const t = structuredClone(s); Object.assign(t.slider.scale, { enabled: true, style, side, minor: 1, numberFrom: -5, numberTo: 5 });
+      Object.assign(t.slider.track, { enabled: true });
+      marks.push(buildScale(t), buildTrack(t), frameExtent(t, b));
     }
   }
   out[p.name] = { ...b, extent: frameExtent(s, b), marks };
@@ -92,6 +103,19 @@ def main():
                 t = merge(preset, {"knob": {"scale": {"enabled": True, "style": style, "minor": 1,
                                                       "numberFrom": -5, "numberTo": 5}}})
                 pm.append(marks.build_scale(t))
+        if preset["type"] == "slider":
+            for mode in ("bipolar", "pointer", "unipolar"):
+                for style in ("bar", "leds"):
+                    for v in (0, 0.31, 0.5, 0.77, 1):
+                        t = merge(preset, {"slider": {"light": {"enabled": True, "mode": mode, "style": style}}})
+                        pm.append(marks.build_ring(t, v))
+            for style in ("dots", "numbers", "ticks"):
+                for side in ("both", "left", "right"):
+                    t = merge(preset, {"slider": {"scale": {"enabled": True, "style": style, "side": side, "minor": 1,
+                                                            "numberFrom": -5, "numberTo": 5},
+                                                  "track": {"enabled": True}}})
+                    w, h = geometry.frame_extent(t, py)
+                    pm.extend([marks.build_scale(t), marks.build_track(t), {"w": w, "h": h}])
         same &= close(pm, ref["marks"])
         ok &= same
         print(f'{"OK  " if same else "FAIL"} {preset["name"]:<20} extent + {sum(len(m) for m in pm)} mark primitives')

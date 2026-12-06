@@ -5,7 +5,7 @@
 // blender/terrorforge/geometry.py is a line-by-line port of this file: any change
 // here must be made there too, so both tools produce identical meshes.
 
-import { marksRadius } from "./marks.js";
+import { marksExtent } from "./marks.js";
 
 const TAU = Math.PI * 2;
 const SIDE_ROWS = 28;
@@ -28,11 +28,12 @@ function addVert(part, x, y, z) {
   return part.positions.length / 3 - 1;
 }
 
-// rings: [{z, mat, center?, pt(theta) -> [x, y]}]; band between ring j and j+1 uses rings[j+1].mat.
+// rings: [{z, mat, center?, cx?, cy?, pt(theta) -> [x, y]}]; band between ring j and j+1 uses rings[j+1].mat.
+// A centre ring is a single vertex at (cx, cy), default the origin.
 // Outlines run counter-clockwise seen from above; rings going up or inward give outward-facing triangles.
 function ringSegment(part, rings, segs) {
   const ids = rings.map(r => {
-    if (r.center) return [addVert(part, 0, 0, r.z)];
+    if (r.center) return [addVert(part, r.cx || 0, r.cy || 0, r.z)];
     const row = [];
     for (let s = 0; s < segs; s++) {
       const [x, y] = r.pt(TAU * s / segs);
@@ -73,10 +74,30 @@ const circle = (r, rib) => th => {
 function addDisc(part, mat, cx, cy, r, z0, z1, segs = 32) {
   const pt = th => [cx + r * Math.cos(th), cy + r * Math.sin(th)];
   ringSegment(part, [{ z: z0, pt, mat }, { z: z1, pt, mat }], segs);
-  ringSegment(part, [{ z: z1, pt, mat }, { z: z1, center: true, mat }], segs);
-  // ringSegment puts centre vertices at the origin: move the cap centre (last vertex) to the disc centre
-  const c = part.positions.length - 3;
-  part.positions[c] = cx; part.positions[c + 1] = cy;
+  ringSegment(part, [{ z: z1, pt, mat }, { z: z1, center: true, cx, cy, mat }], segs);
+}
+
+// Rounded rectangle outline centred at (cx, cy) with half sizes a, b and corner radius rc
+const roundedRect = (cx, cy, a, b, rc) => th => {
+  const c = Math.cos(th), s = Math.sin(th);
+  return [cx + Math.sign(c) * (a - rc) + rc * c, cy + Math.sign(s) * (b - rc) + rc * s];
+};
+
+// Box with rounded corners (plan view) and a rounded top edge
+function addRoundedBox(part, mat, cx, cy, a, b, rc, z0, z1, bevel) {
+  const segs = 128;
+  const bv = clamp(bevel, 0, Math.min(a, b, z1 - z0) * 0.9);
+  const r0 = clamp(rc, bv, Math.min(a, b));
+  ringSegment(part, [{ z: z0, center: true, cx, cy, mat }, { z: z0, pt: roundedRect(cx, cy, a, b, r0), mat }], segs);
+  const rings = [{ z: z0, pt: roundedRect(cx, cy, a, b, r0), mat }, { z: z1 - bv, pt: roundedRect(cx, cy, a, b, r0), mat }];
+  for (let i = 1; i <= 4; i++) {
+    const al = (Math.PI / 2) * i / 4;
+    const k = bv - bv * Math.cos(al);
+    rings.push({ z: z1 - bv + bv * Math.sin(al), pt: roundedRect(cx, cy, a - k, b - k, r0 - k), mat });
+  }
+  ringSegment(part, rings, segs);
+  // flat top as its own segment, so its normals stay straight up
+  ringSegment(part, [{ z: z1, pt: roundedRect(cx, cy, a - bv, b - bv, r0 - bv), mat }, { z: z1, center: true, cx, cy, mat }], segs);
 }
 
 // ===== Knob =====
@@ -238,21 +259,67 @@ function buildSlider(sl) {
   return { parts: [body, extra].filter(p => p.positions.length), width: sl.width, length: sl.length, height: H };
 }
 
+// ===== Faceplate =====
+const PLATE_T = 2.0, SIDE_RISE = 3.0;
+
+function addScrew(part, x, y, d, style, z) {
+  const r = d / 2;
+  const ring = (rr, zz) => ({ z: zz, mat: "screw", pt: th => [x + rr * Math.cos(th), y + rr * Math.sin(th)] });
+  ringSegment(part, [ring(r, z), ring(r, z + 0.3), ring(r * 0.75, z + 0.5), ring(r * 0.4, z + 0.6),
+    { z: z + 0.62, center: true, cx: x, cy: y, mat: "screw" }], 48);
+  const L = d * 0.62, w = d * 0.14, z0 = z + 0.4, z1 = z + 0.66;
+  if (style === "hex") addDisc(part, "recess", x, y, d * 0.22, z0, z1, 6);
+  else {
+    addBox(part, "recess", x - L / 2, x + L / 2, y - w / 2, y + w / 2, z0, z1);
+    if (style === "cross") addBox(part, "recess", x - w / 2, x + w / 2, y - L / 2, y + L / 2, z0, z1);
+  }
+}
+
+function buildFaceplate(fp) {
+  const plate = newPart("plate");
+  const a = fp.width / 2, b = fp.height / 2;
+  addRoundedBox(plate, "plate", 0, 0, a, b, fp.cornerRadius, 0, PLATE_T, fp.bevel);
+  let sides = null, sw = 0;
+  if (fp.sides.enabled) {
+    sides = newPart("sides");
+    sw = Math.max(fp.sides.width, 1);
+    for (const sx of [-1, 1]) {
+      addRoundedBox(sides, "wood", sx * (a + sw / 2), 0, sw / 2, b, Math.min(1.5, sw / 2), 0, PLATE_T + SIDE_RISE, 1.0);
+    }
+  }
+  let screws = null;
+  if (fp.screws.enabled) {
+    screws = newPart("screws");
+    const ins = fp.screws.inset;
+    for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      addScrew(screws, sx * (a - ins), sy * (b - ins), fp.screws.diameter, fp.screws.style, PLATE_T);
+    }
+  }
+  return { parts: [plate, sides, screws].filter(p => p && p.positions.length), width: fp.width + 2 * sw,
+    length: fp.height, height: PLATE_T + (sides ? SIDE_RISE : 0) };
+}
+
 // ===== Public =====
 export function buildControl(preset) {
+  if (preset.type === "faceplate") return buildFaceplate(preset.faceplate);
   return preset.type === "slider" ? buildSlider(preset.slider) : buildKnob(preset.knob);
 }
 
 // Frame extent (mm) of one filmstrip frame, including scale/ring marks and shadow margin
 export function frameExtent(preset, built) {
+  if (preset.type === "faceplate") return { w: built.width, h: built.length };
   const m = preset.export.margin;
-  if (preset.type === "slider") return { w: built.width + 2 * m, h: built.length + preset.slider.travel + 2 * m };
-  const d = 2 * Math.max(built.width / 2, marksRadius(preset)) + 2 * m;
+  const [mx, my] = marksExtent(preset);
+  if (preset.type === "slider") {
+    return { w: 2 * Math.max(built.width / 2, mx) + 2 * m, h: Math.max(built.length + preset.slider.travel, 2 * my) + 2 * m };
+  }
+  const d = 2 * Math.max(built.width / 2, mx) + 2 * m;
   return { w: d, h: d };
 }
 
 // Transform for a value 0..1: knob rotation (radians, about Z) or slider offset (mm, along Y)
 export function valueTransform(preset, v) {
+  if (preset.type === "faceplate") return { rot: 0, y: 0 };
   if (preset.type === "slider") return { rot: 0, y: (v - 0.5) * preset.slider.travel };
   const range = preset.export.angleRange * Math.PI / 180;
   return { rot: range / 2 - range * v, y: 0 };

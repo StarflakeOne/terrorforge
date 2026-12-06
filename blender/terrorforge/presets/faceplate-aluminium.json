@@ -1,0 +1,25 @@
+{
+  "format": "terrorforge-preset",
+  "version": 1,
+  "name": "Faceplate Aluminium",
+  "type": "faceplate",
+  "faceplate": {
+    "width": 160.0,
+    "height": 80.0,
+    "cornerRadius": 1.0,
+    "bevel": 0.5,
+    "finish": "brushed",
+    "sides": {
+      "enabled": false,
+      "width": 14.0,
+      "wood": "walnut"
+    },
+    "screws": {
+      "enabled": true,
+      "diameter": 3.2,
+      "inset": 4.0,
+      "style": "cross"
+    },
+    "imageWidth": 800
+  }
+}

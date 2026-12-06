@@ -1,6 +1,6 @@
 # TerrorForge
 
-TerrorForge generates photoreal knob and slider filmstrips for plugin and Rack Extension UIs.
+TerrorForge generates photoreal knob and slider filmstrips, and faceplate backgrounds, for plugin and Rack Extension UIs.
 
 It has two parts that share one preset format and one geometry definition:
 
@@ -15,9 +15,11 @@ Design in the browser, save the preset, load it in Blender, and render.
 - **Scale**: printed marks around a knob as dots, numbers, ticks (with minor marks) or triangles
 - **Value ring**: arc, radial bars, round LEDs or square LEDs that follow the value (bipolar, pointer or unipolar), with on/off colours and glow
 - **Sliders**: fader cap with width, length, height, edge rounding, squareness, taper and travel; concave, flat or ridged top; indicator line
-- **Materials**: per part (body, insert, skirt, indicator) with presets (anodized/brushed aluminium, chrome, plastics, rubber, paints) or custom colour, metallic, roughness and clear coat
+- **Slider track, scale and value light**: the slot the cap runs in, dots/numbers/ticks beside it (left, right or both), and a lit bar or LED column in the slot that follows the value
+- **Faceplates**: background panels with width, height, corner radius, edge rounding and a brushed, grain or smooth finish; optional wood sides (oak, rosewood, walnut) and corner screws (cross, hex, slot)
+- **Materials**: per part (body, insert, skirt, indicator, plate) with presets (anodized/brushed aluminium, chrome, plastics, rubber, paints) or custom colour, metallic, roughness and clear coat
 - **Lighting**: Dramatic, Soft and Studio setups, matched between both tools
-- **Export**: vertical filmstrips at 1x/2x/3x/4x, any frame count and rotation range, transparent background with optional shadow; scale and value ring as separate layers or merged into a combined strip; plus `manifest.json` and the preset used
+- **Export**: vertical filmstrips at 1x/2x/3x/4x, any frame count and rotation range, transparent background with optional shadow; marks as separate layers or merged into a combined strip; faceplates as single images; plus `manifest.json` and the preset used
 
 ## TerrorForge Web
 
@@ -25,7 +27,7 @@ Open `web/index.html` in a browser. No server or installation needed.
 
 - **Preset** picks a starting point; **Load…** and **Save…** read and write preset `.json` files
 - Drag in the 3D view to orbit; the **Filmstrip View** shows exactly what gets exported, and **Value** scrubs through the frames
-- **Export Filmstrip** downloads a zip with the filmstrips, `manifest.json` and the preset
+- **Export** downloads a zip with the filmstrips (or the faceplate image), `manifest.json` and the preset
 
 ## TerrorForge for Blender
 
@@ -35,23 +37,26 @@ Requires Blender 5.2 or later.
 2. Open the 3D View sidebar (**N**) and select the **TerrorForge** tab
 3. Pick a preset and press the import button next to it, or **Load…** a preset saved from the web app
 4. **Build** creates the control, lights and cameras in the `TerrorForge` collection; every change rebuilds it live
-5. **Render Filmstrip** renders all frames with Cycles and writes the files to **Output Folder** (`//TerrorForge` next to the .blend, or `~/TerrorForge` for an unsaved file)
+5. **Render Filmstrip** (**Render Image** for faceplates) renders with Cycles and writes the files to **Output Folder** (`//TerrorForge` next to the .blend, or `~/TerrorForge` for an unsaved file)
 
-The `TF_Camera_Preview` camera gives a perspective beauty shot; `TF_Camera_Filmstrip` is the top-down camera used for export. Scale and value ring show in the viewport on the `TF_Marks` plane, which is never rendered: they are drawn as separate 2D layers on export.
+The `TF_Camera_Preview` camera gives a perspective beauty shot; `TF_Camera_Filmstrip` is the top-down camera used for export. Marks (scales, value rings, slider tracks and lights) show in the viewport on the `TF_Marks` plane, which is never rendered: they are drawn as separate 2D layers on export.
 
 ## Using the filmstrips
 
 Each frame is stacked vertically. Frame 1 is value 0 (knob fully counter-clockwise, slider at the bottom); the last frame is value 1.
 
-All layers share the same frame size and are drawn on top of each other in this order:
+All layers share the same frame size and are drawn on top of each other in this order (bottom first):
 
-| Layer | File | Frames |
-|---|---|---|
-| Scale | `<name>_scale_<n>x.png` | 1 (static) |
-| Value ring | `<name>_ring_<n>x.png` | all |
-| Knob | `<name>_<n>x.png` | all |
+| Control | Layer | File | Frames |
+|---|---|---|---|
+| Knob | Scale | `<name>_scale_<n>x.png` | 1 (static) |
+| Knob | Value ring | `<name>_ring_<n>x.png` | all |
+| Slider | Track | `<name>_track_<n>x.png` | 1 (static) |
+| Slider | Scale | `<name>_scale_<n>x.png` | 1 (static) |
+| Slider | Value light | `<name>_light_<n>x.png` | all |
+| Both | Control | `<name>_<n>x.png` | all |
 
-With **Combined strip** on, `<name>_combined_<n>x.png` holds all three merged. `manifest.json` lists the frame size per scale and the layers in stacking order.
+With **Combined strip** on, `<name>_combined_<n>x.png` holds all layers merged. A faceplate exports one image per scale, `<name>_<n>x.png`. `manifest.json` lists the frame size per scale and the layers in stacking order.
 
 ## Development
 

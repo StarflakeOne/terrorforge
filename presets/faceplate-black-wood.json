@@ -1,0 +1,38 @@
+{
+  "format": "terrorforge-preset",
+  "version": 1,
+  "name": "Faceplate Black Wood",
+  "type": "faceplate",
+  "faceplate": {
+    "width": 160.0,
+    "height": 80.0,
+    "cornerRadius": 0.6,
+    "bevel": 0.4,
+    "finish": "grain",
+    "sides": {
+      "enabled": true,
+      "width": 14.0,
+      "wood": "walnut"
+    },
+    "screws": {
+      "enabled": true,
+      "diameter": 3.0,
+      "inset": 4.5,
+      "style": "hex"
+    },
+    "imageWidth": 800
+  },
+  "materials": {
+    "plate": {
+      "preset": "powder-coat-black",
+      "color": [
+        0.018,
+        0.018,
+        0.019
+      ],
+      "metallic": 0.0,
+      "roughness": 0.55,
+      "coat": 0.0
+    }
+  }
+}

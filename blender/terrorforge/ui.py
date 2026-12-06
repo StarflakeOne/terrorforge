@@ -129,7 +129,19 @@ class TF_PT_main(bpy.types.Panel):
         lay.row().prop(p, "type", expand=True)
 
         knob = p.type == "knob"
-        if knob:
+        plate = p.type == "faceplate"
+        if plate:
+            c = _section(lay, ui, "shape", "Shape")
+            if c:
+                _fields(c, p, ("faceplate.width", "faceplate.height", "faceplate.cornerRadius", "faceplate.bevel",
+                               "faceplate.finish"))
+            c = _section(lay, ui, "sides", "Wood Sides", toggle="faceplate.sides.enabled")
+            if c:
+                _fields(c, p, ("faceplate.sides.width", "faceplate.sides.wood"))
+            c = _section(lay, ui, "screws", "Screws", toggle="faceplate.screws.enabled")
+            if c:
+                _fields(c, p, ("faceplate.screws.style", "faceplate.screws.diameter", "faceplate.screws.inset"))
+        elif knob:
             c = _section(lay, ui, "shape", "Shape")
             if c:
                 _fields(c, p, ("knob.baseDiameter", "knob.topDiameter", "knob.height", "knob.fillet"))
@@ -176,9 +188,31 @@ class TF_PT_main(bpy.types.Panel):
             c = _section(lay, ui, "indicator", "Indicator")
             if c:
                 _fields(c, p, ("slider.indicator.style", "slider.indicator.width"))
+            c = _section(lay, ui, "track", "Track", toggle="slider.track.enabled")
+            if c:
+                _fields(c, p, ("slider.track.width", "slider.track.color"))
+            c = _section(lay, ui, "scale", "Scale", toggle="slider.scale.enabled")
+            if c:
+                style = p.slider__scale__style
+                _fields(c, p, ("slider.scale.style", "slider.scale.side", "slider.scale.count"))
+                if style in ("dots", "ticks"):
+                    _fields(c, p, ("slider.scale.minor",))
+                _fields(c, p, ("slider.scale.gap", "slider.scale.size"))
+                if style in ("numbers", "ticks"):
+                    _fields(c, p, ("slider.scale.width",))
+                if style == "numbers":
+                    _fields(c, p, ("slider.scale.numberFrom", "slider.scale.numberTo"))
+                _fields(c, p, ("slider.scale.color",))
+            c = _section(lay, ui, "ring", "Value Light", toggle="slider.light.enabled")
+            if c:
+                _fields(c, p, ("slider.light.style", "slider.light.mode", "slider.light.count", "slider.light.width",
+                               "slider.light.onColor", "slider.light.offColor", "slider.light.offOpacity",
+                               "slider.light.glow"))
 
         c = _section(lay, ui, "materials", "Materials")
-        if c:
+        if c and plate:
+            _material(c, p, "plate", "Plate")
+        elif c:
             _material(c, p, "body", "Body")
             if knob and p.knob__insert__enabled:
                 _material(c, p, "insert", "Insert")
@@ -190,13 +224,16 @@ class TF_PT_main(bpy.types.Panel):
             c.prop(p, "lighting_preset")
             c.prop(p, "lighting_panelColor")
         c = _section(lay, ui, "export", "Export")
-        if c:
+        if c and plate:
+            _fields(c, p, ("faceplate.imageWidth",))
+        elif c:
             _fields(c, p, ("export.frames",))
             if knob:
                 _fields(c, p, ("export.angleRange",))
             _fields(c, p, ("export.size", "export.margin", "export.shadow"))
-            if knob and (p.knob__scale__enabled or p.knob__ring__enabled):
+            if scene.has_marks(props.to_preset(p)):
                 _fields(c, p, ("export.combined",))
+        if c:
             row = c.row(heading="Scales", align=True)
             for i, s in enumerate(props.SCALES):
                 row.prop(p, "export_scales", index=i, text=f"{s}x", toggle=True)
@@ -210,7 +247,8 @@ class TF_PT_main(bpy.types.Panel):
         row = lay.row(align=True)
         row.scale_y = 1.4
         row.operator("terrorforge.rebuild", icon="MESH_CYLINDER")
-        row.operator("terrorforge.render_filmstrip", icon="RENDER_ANIMATION")
+        row.operator("terrorforge.render_filmstrip", icon="RENDER_ANIMATION",
+                     text="Render Image" if plate else "Render Filmstrip")
 
 
 class TF_UIState(bpy.types.PropertyGroup):
@@ -220,6 +258,9 @@ class TF_UIState(bpy.types.PropertyGroup):
     insert: bpy.props.BoolProperty(default=True)
     top: bpy.props.BoolProperty(default=True)
     indicator: bpy.props.BoolProperty(default=True)
+    sides: bpy.props.BoolProperty(default=True)
+    screws: bpy.props.BoolProperty(default=True)
+    track: bpy.props.BoolProperty(default=True)
     scale: bpy.props.BoolProperty(default=True)
     ring: bpy.props.BoolProperty(default=True)
     materials: bpy.props.BoolProperty(default=False)

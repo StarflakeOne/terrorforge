@@ -48,8 +48,8 @@ main { display: flex; height: calc(100% - var(--bar-h)); }
 .row .num input[type=range] { flex: 1; min-width: 0; }
 .row .unit { width: 18px; flex: none; color: var(--muted); font-size: 11px; }
 .row input[type=text], .row select { flex: 1; min-width: 0; }
-.seg { display: flex; flex: 1; }
-.seg button { flex: 1; border-radius: 0; }
+.seg { display: flex; flex: 1; margin-top: 8px; }
+.seg button { flex: 1; min-width: 0; padding: 6px 4px; border-radius: 0; }
 .seg button:first-child { border-radius: 6px 0 0 6px; }
 .seg button:last-child { border-radius: 0 6px 6px 0; border-left: none; }
 .seg button.on { background: var(--accent); border-color: var(--accent); color: #111; font-weight: 700; }

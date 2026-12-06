@@ -77,6 +77,28 @@
       "roughness": 0.45,
       "coat": 0.0
     },
+    "powder-coat-black": {
+      "label": "Powder Coat Black",
+      "color": [
+        0.018,
+        0.018,
+        0.019
+      ],
+      "metallic": 0.0,
+      "roughness": 0.55,
+      "coat": 0.0
+    },
+    "powder-coat-grey": {
+      "label": "Powder Coat Grey",
+      "color": [
+        0.16,
+        0.16,
+        0.17
+      ],
+      "metallic": 0.0,
+      "roughness": 0.5,
+      "coat": 0.0
+    },
     "rubber": {
       "label": "Rubber",
       "color": [
@@ -185,6 +207,47 @@
         "intensity": 0.25
       },
       "environment": 0.45
+    }
+  },
+  "woods": {
+    "oak": {
+      "label": "Oak",
+      "light": [
+        0.55,
+        0.36,
+        0.17
+      ],
+      "dark": [
+        0.33,
+        0.19,
+        0.07
+      ]
+    },
+    "rosewood": {
+      "label": "Rosewood",
+      "light": [
+        0.3,
+        0.09,
+        0.04
+      ],
+      "dark": [
+        0.12,
+        0.03,
+        0.015
+      ]
+    },
+    "walnut": {
+      "label": "Walnut",
+      "light": [
+        0.24,
+        0.12,
+        0.055
+      ],
+      "dark": [
+        0.08,
+        0.035,
+        0.015
+      ]
     }
   }
 }

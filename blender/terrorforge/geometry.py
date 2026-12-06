@@ -6,7 +6,7 @@ All units are millimetres, Z is up, and a control is built at value 0.5 orientat
 """
 import math
 
-from .marks import marks_radius
+from .marks import marks_extent
 
 TAU = math.pi * 2
 SIDE_ROWS = 28
@@ -39,12 +39,13 @@ def add_vert(part, x, y, z):
 
 
 def ring_segment(part, rings, segs):
-    """rings: [{"z", "mat", "center"?, "pt"(theta) -> (x, y)}]; band j..j+1 uses rings[j+1]["mat"].
+    """rings: [{"z", "mat", "center"?, "cx"?, "cy"?, "pt"(theta) -> (x, y)}]; band j..j+1 uses rings[j+1]["mat"].
+    A centre ring is a single vertex at (cx, cy), default the origin.
     Outlines run counter-clockwise seen from above; rings going up or inward give outward-facing triangles."""
     ids = []
     for r in rings:
         if r.get("center"):
-            ids.append([add_vert(part, 0, 0, r["z"])])
+            ids.append([add_vert(part, r.get("cx", 0), r.get("cy", 0), r["z"])])
             continue
         row = []
         for s in range(segs):
@@ -89,11 +90,34 @@ def add_disc(part, mat, cx, cy, r, z0, z1, segs=32):
     def pt(th):
         return cx + r * math.cos(th), cy + r * math.sin(th)
     ring_segment(part, [{"z": z0, "pt": pt, "mat": mat}, {"z": z1, "pt": pt, "mat": mat}], segs)
-    ring_segment(part, [{"z": z1, "pt": pt, "mat": mat}, {"z": z1, "center": True, "mat": mat}], segs)
-    # ring_segment puts centre vertices at the origin: move the cap centre (last vertex) to the disc centre
-    c = len(part["positions"]) - 3
-    part["positions"][c] = cx
-    part["positions"][c + 1] = cy
+    ring_segment(part, [{"z": z1, "pt": pt, "mat": mat}, {"z": z1, "center": True, "cx": cx, "cy": cy, "mat": mat}], segs)
+
+
+def rounded_rect(cx, cy, a, b, rc):
+    """Rounded rectangle outline centred at (cx, cy) with half sizes a, b and corner radius rc."""
+    def pt(th):
+        c, s = math.cos(th), math.sin(th)
+        return cx + sign(c) * (a - rc) + rc * c, cy + sign(s) * (b - rc) + rc * s
+    return pt
+
+
+def add_rounded_box(part, mat, cx, cy, a, b, rc, z0, z1, bevel):
+    """Box with rounded corners (plan view) and a rounded top edge."""
+    segs = 128
+    bv = clamp(bevel, 0, min(a, b, z1 - z0) * 0.9)
+    r0 = clamp(rc, bv, min(a, b))
+    ring_segment(part, [{"z": z0, "center": True, "cx": cx, "cy": cy, "mat": mat},
+                        {"z": z0, "pt": rounded_rect(cx, cy, a, b, r0), "mat": mat}], segs)
+    rings = [{"z": z0, "pt": rounded_rect(cx, cy, a, b, r0), "mat": mat},
+             {"z": z1 - bv, "pt": rounded_rect(cx, cy, a, b, r0), "mat": mat}]
+    for i in range(1, 5):
+        al = (math.pi / 2) * i / 4
+        k = bv - bv * math.cos(al)
+        rings.append({"z": z1 - bv + bv * math.sin(al), "pt": rounded_rect(cx, cy, a - k, b - k, r0 - k), "mat": mat})
+    ring_segment(part, rings, segs)
+    # flat top as its own segment, so its normals stay straight up
+    ring_segment(part, [{"z": z1, "pt": rounded_rect(cx, cy, a - bv, b - bv, r0 - bv), "mat": mat},
+                        {"z": z1, "center": True, "cx": cx, "cy": cy, "mat": mat}], segs)
 
 
 # ===== Knob =====
@@ -260,22 +284,71 @@ def build_slider(sl):
     return {"parts": parts, "width": sl["width"], "length": sl["length"], "height": H}
 
 
+# ===== Faceplate =====
+PLATE_T, SIDE_RISE = 2.0, 3.0
+
+
+def add_screw(part, x, y, d, style, z):
+    r = d / 2
+
+    def ring(rr, zz):
+        return {"z": zz, "mat": "screw", "pt": lambda th: (x + rr * math.cos(th), y + rr * math.sin(th))}
+    ring_segment(part, [ring(r, z), ring(r, z + 0.3), ring(r * 0.75, z + 0.5), ring(r * 0.4, z + 0.6),
+                        {"z": z + 0.62, "center": True, "cx": x, "cy": y, "mat": "screw"}], 48)
+    L, w, z0, z1 = d * 0.62, d * 0.14, z + 0.4, z + 0.66
+    if style == "hex":
+        add_disc(part, "recess", x, y, d * 0.22, z0, z1, 6)
+    else:
+        add_box(part, "recess", x - L / 2, x + L / 2, y - w / 2, y + w / 2, z0, z1)
+        if style == "cross":
+            add_box(part, "recess", x - w / 2, x + w / 2, y - L / 2, y + L / 2, z0, z1)
+
+
+def build_faceplate(fp):
+    plate = new_part("plate")
+    a, b = fp["width"] / 2, fp["height"] / 2
+    add_rounded_box(plate, "plate", 0, 0, a, b, fp["cornerRadius"], 0, PLATE_T, fp["bevel"])
+    sides, sw = None, 0
+    if fp["sides"]["enabled"]:
+        sides = new_part("sides")
+        sw = max(fp["sides"]["width"], 1)
+        for sx in (-1, 1):
+            add_rounded_box(sides, "wood", sx * (a + sw / 2), 0, sw / 2, b, min(1.5, sw / 2), 0, PLATE_T + SIDE_RISE, 1.0)
+    screws = None
+    if fp["screws"]["enabled"]:
+        screws = new_part("screws")
+        ins = fp["screws"]["inset"]
+        for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+            add_screw(screws, sx * (a - ins), sy * (b - ins), fp["screws"]["diameter"], fp["screws"]["style"], PLATE_T)
+    parts = [p for p in (plate, sides, screws) if p and p["positions"]]
+    return {"parts": parts, "width": fp["width"] + 2 * sw, "length": fp["height"],
+            "height": PLATE_T + (SIDE_RISE if sides else 0)}
+
+
 # ===== Public =====
 def build_control(preset):
+    if preset["type"] == "faceplate":
+        return build_faceplate(preset["faceplate"])
     return build_slider(preset["slider"]) if preset["type"] == "slider" else build_knob(preset["knob"])
 
 
 def frame_extent(preset, built):
     """Frame extent (mm) of one filmstrip frame, including scale/ring marks and shadow margin."""
+    if preset["type"] == "faceplate":
+        return built["width"], built["length"]
     m = preset["export"]["margin"]
+    mx, my = marks_extent(preset)
     if preset["type"] == "slider":
-        return built["width"] + 2 * m, built["length"] + preset["slider"]["travel"] + 2 * m
-    d = 2 * max(built["width"] / 2, marks_radius(preset)) + 2 * m
+        return (2 * max(built["width"] / 2, mx) + 2 * m,
+                max(built["length"] + preset["slider"]["travel"], 2 * my) + 2 * m)
+    d = 2 * max(built["width"] / 2, mx) + 2 * m
     return d, d
 
 
 def value_transform(preset, v):
     """Knob rotation (radians, about Z) or slider offset (mm, along Y) for a value 0..1."""
+    if preset["type"] == "faceplate":
+        return 0.0, 0.0
     if preset["type"] == "slider":
         return 0.0, (v - 0.5) * preset["slider"]["travel"]
     rng = math.radians(preset["export"]["angleRange"])

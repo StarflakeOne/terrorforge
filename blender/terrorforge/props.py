@@ -10,7 +10,8 @@ from bpy.props import (BoolProperty, BoolVectorProperty, EnumProperty, FloatProp
 from . import presets
 
 SCALES = (1, 2, 3, 4)
-MAT_SLOTS = ("body", "insert", "skirt", "indicator")
+MAT_SLOTS = ("body", "insert", "skirt", "indicator", "plate")  # editable materials
+MODES = [("bipolar", "Bipolar", ""), ("pointer", "Pointer", ""), ("unipolar", "Unipolar", "")]
 
 # path, label, kind, min, max  (kind: float / int / bool / enum items)
 FIELDS = [
@@ -47,8 +48,7 @@ FIELDS = [
     ("knob.ring.enabled", "Value Ring", "bool", 0, 0),
     ("knob.ring.style", "Style", [("arc", "Arc", ""), ("radial-bars", "Radial Bars", ""),
                                   ("round-leds", "Round LEDs", ""), ("square-leds", "Square LEDs", "")], 0, 0),
-    ("knob.ring.mode", "Mode", [("bipolar", "Bipolar", ""), ("pointer", "Pointer", ""), ("unipolar", "Unipolar", "")],
-     0, 0),
+    ("knob.ring.mode", "Mode", MODES, 0, 0),
     ("knob.ring.count", "Count", "int", 2, 64),
     ("knob.ring.gap", "Gap", "float", 0, 10),
     ("knob.ring.size", "Size", "float", 0.2, 6),
@@ -70,6 +70,43 @@ FIELDS = [
     ("slider.top.ridgeHeight", "Ridge Height", "float", 0.05, 3),
     ("slider.indicator.style", "Style", [("line", "Line", ""), ("none", "None", "")], 0, 0),
     ("slider.indicator.width", "Width", "float", 0.1, 4),
+    ("slider.track.enabled", "Track", "bool", 0, 0),
+    ("slider.track.width", "Width", "float", 0.5, 10),
+    ("slider.track.color", "Color", "color", 0, 0),
+    ("slider.scale.enabled", "Scale", "bool", 0, 0),
+    ("slider.scale.style", "Style", [("dots", "Dots", ""), ("numbers", "Numbers", ""), ("ticks", "Ticks", "")], 0, 0),
+    ("slider.scale.side", "Side", [("both", "Both", ""), ("left", "Left", ""), ("right", "Right", "")], 0, 0),
+    ("slider.scale.count", "Count", "int", 2, 41),
+    ("slider.scale.minor", "Minor Marks", "int", 0, 9),
+    ("slider.scale.gap", "Gap", "float", 0, 10),
+    ("slider.scale.size", "Size", "float", 0.3, 6),
+    ("slider.scale.width", "Line Width", "float", 0.05, 2),
+    ("slider.scale.numberFrom", "From", "factor", -1000, 1000),
+    ("slider.scale.numberTo", "To", "factor", -1000, 1000),
+    ("slider.scale.color", "Color", "color", 0, 0),
+    ("slider.light.enabled", "Value Light", "bool", 0, 0),
+    ("slider.light.style", "Style", [("bar", "Bar", ""), ("leds", "LEDs", "")], 0, 0),
+    ("slider.light.mode", "Mode", MODES, 0, 0),
+    ("slider.light.count", "Count", "int", 2, 64),
+    ("slider.light.width", "Width", "float", 0.2, 6),
+    ("slider.light.onColor", "On Color", "color", 0, 0),
+    ("slider.light.offColor", "Off Color", "color", 0, 0),
+    ("slider.light.offOpacity", "Off Opacity", "factor", 0, 1),
+    ("slider.light.glow", "Glow", "factor", 0, 1),
+    ("faceplate.width", "Width", "float", 20, 600),
+    ("faceplate.height", "Height", "float", 20, 400),
+    ("faceplate.cornerRadius", "Corner Radius", "float", 0, 20),
+    ("faceplate.bevel", "Edge Rounding", "float", 0, 1.8),
+    ("faceplate.finish", "Finish", [("brushed", "Brushed", ""), ("grain", "Grain", ""), ("smooth", "Smooth", "")], 0, 0),
+    ("faceplate.sides.enabled", "Wood Sides", "bool", 0, 0),
+    ("faceplate.sides.width", "Width", "float", 2, 60),
+    ("faceplate.sides.wood", "Wood", sorted(((k, v["label"], "") for k, v in presets.LIBRARY["woods"].items()),
+                                             key=lambda i: i[1]), 0, 0),
+    ("faceplate.screws.enabled", "Screws", "bool", 0, 0),
+    ("faceplate.screws.style", "Style", [("cross", "Cross", ""), ("hex", "Hex", ""), ("slot", "Slot", "")], 0, 0),
+    ("faceplate.screws.diameter", "Diameter", "float", 1, 10),
+    ("faceplate.screws.inset", "Inset", "float", 1, 30),
+    ("faceplate.imageWidth", "Image Width (1x)", "int", 100, 4000),
     ("export.frames", "Frames", "int", 2, 512),
     ("export.angleRange", "Rotation Range", "angle", 30, 360),
     ("export.size", "Frame Width (1x)", "int", 16, 1024),
@@ -141,7 +178,8 @@ def _preset_items(self, context):
 def _make_group():
     ann = {
         "name": StringProperty(name="Name", default="Untitled"),
-        "type": EnumProperty(name="Type", items=[("knob", "Knob", ""), ("slider", "Slider", "")], update=_changed),
+        "type": EnumProperty(name="Type", items=[("faceplate", "Faceplate", ""), ("knob", "Knob", ""),
+                                                 ("slider", "Slider", "")], update=_changed),
         "preset": EnumProperty(name="Preset", items=_preset_items),
         "value": FloatProperty(name="Value", min=0, max=1, default=0.5, subtype="FACTOR", update=_value_changed),
         "lighting_preset": EnumProperty(name="Lighting", items=_lighting_items(), update=_changed),

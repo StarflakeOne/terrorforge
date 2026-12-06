@@ -1,5 +1,17 @@
 # Release Notes
 
+## 0.3.0
+
+- **Faceplates**: new type for background panels with width, height, corner radius, edge rounding and a brushed, grain or smooth finish; optional wood sides (oak, rosewood, walnut) and corner screws (cross, hex, slot); exported as one image per scale at a set image width
+- **Slider track**: the slot the cap runs in, with width and colour
+- **Slider scale**: dots, numbers or ticks (with minor marks) beside the track, on the left, right or both sides
+- **Slider value light**: a lit bar or LED column in the track that follows the value in bipolar, pointer or unipolar mode, with on/off colours, off opacity and glow
+- Sliders export track, scale and value light as separate layers or merged into a combined strip, like knobs
+- New materials: Powder Coat Black, Powder Coat Grey
+- New presets: Faceplate Aluminium, Faceplate Black Wood, Fader Lit
+- Manifest: the 3D layer is now called `control` for knobs and sliders
+- Web: the type selector spans the sidebar, the export button reads **Export**, and the 3D view reframes when the subject size changes
+
 ## 0.2.0
 
 - **Scale**: printed marks around knobs as dots, numbers, ticks (with minor marks) or triangles, with count, gap, size, line width, number range and colour

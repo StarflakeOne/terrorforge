@@ -9,7 +9,8 @@ COLLECTION = "TerrorForge"
 RIG = "TF_Control"
 CAM_TOP = "TF_Camera_Filmstrip"
 CAM_PREVIEW = "TF_Camera_Preview"
-MAT_NAMES = {slot: f"TF_{slot.capitalize()}" for slot in props.MAT_SLOTS}
+MESH_MATS = props.MAT_SLOTS + ("wood", "screw", "recess")  # material order on every mesh
+MAT_NAMES = {slot: f"TF_{slot.capitalize()}" for slot in MESH_MATS}
 MARKS = "TF_Marks"
 KEEP = {"TF_Panel", MARKS}  # helper meshes that are not part of the control
 MARKS_PREVIEW_PX = 512
@@ -68,7 +69,7 @@ def _material(slot, m):
         tan.location = (-250, -350)
         nt.links.new(tan.outputs["Tangent"], bsdf.inputs["Tangent"])
         bsdf.inputs["Anisotropic"].default_value = 0.7
-    elif m["metallic"] < 0.5:
+    elif m["metallic"] < 0.5 and slot != "plate":
         # subtle moulded-surface micro texture
         noise = nt.nodes.new("ShaderNodeTexNoise")
         noise.inputs["Scale"].default_value = 900.0
@@ -79,6 +80,100 @@ def _material(slot, m):
         bump.location = (-200, -250)
         nt.links.new(noise.outputs["Fac"], bump.inputs["Height"])
         nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    return mat
+
+
+def _bump(nt, bsdf, height_socket, strength, loc):
+    bump = nt.nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = strength
+    bump.location = loc
+    nt.links.new(height_socket, bump.inputs["Height"])
+    nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+
+
+def _plate_finish(finish):
+    """Add the faceplate finish (brushed along X, powder-coat grain, or smooth) to TF_Plate."""
+    mat = bpy.data.materials[MAT_NAMES["plate"]]
+    nt = mat.node_tree
+    bsdf = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+    for n in [n for n in nt.nodes if n.type in ("TANGENT", "TEX_NOISE", "BUMP", "TEX_COORD", "MAPPING", "COMBXYZ")]:
+        nt.nodes.remove(n)
+    if finish == "smooth":
+        return
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    tc.location = (-900, -300)
+    mp = nt.nodes.new("ShaderNodeMapping")
+    mp.location = (-700, -300)
+    nt.links.new(tc.outputs["Object"], mp.inputs["Vector"])
+    noise = nt.nodes.new("ShaderNodeTexNoise")
+    noise.location = (-450, -300)
+    nt.links.new(mp.outputs["Vector"], noise.inputs["Vector"])
+    if finish == "brushed":
+        # long streaks along X: stretch the noise and line the anisotropy up with X
+        mp.inputs["Scale"].default_value = (1.0, 6000.0, 1.0)
+        noise.inputs["Detail"].default_value = 2.0
+        _bump(nt, bsdf, noise.outputs["Fac"], 0.08, (-200, -300))
+        xyz = nt.nodes.new("ShaderNodeCombineXYZ")
+        xyz.inputs["X"].default_value = 1.0
+        xyz.location = (-200, -550)
+        nt.links.new(xyz.outputs["Vector"], bsdf.inputs["Tangent"])
+        bsdf.inputs["Anisotropic"].default_value = 0.8
+    else:
+        mp.inputs["Scale"].default_value = (4000.0, 4000.0, 4000.0)
+        noise.inputs["Detail"].default_value = 8.0
+        _bump(nt, bsdf, noise.outputs["Fac"], 0.12, (-200, -300))
+
+
+def _fixed_material(slot, color, metallic, roughness):
+    mat = bpy.data.materials.get(MAT_NAMES[slot]) or bpy.data.materials.new(MAT_NAMES[slot])
+    mat.use_nodes = True
+    b = mat.node_tree.nodes.get("Principled BSDF")
+    b.inputs["Base Color"].default_value = (*color, 1)
+    b.inputs["Metallic"].default_value = metallic
+    b.inputs["Roughness"].default_value = roughness
+    return mat
+
+
+def _wood_material(key):
+    """Procedural wood: growth rings as waves along Y, plus fine fibres."""
+    wood = presets.LIBRARY["woods"].get(key, presets.LIBRARY["woods"]["walnut"])
+    mat = bpy.data.materials.get(MAT_NAMES["wood"]) or bpy.data.materials.new(MAT_NAMES["wood"])
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    wave = nt.nodes.new("ShaderNodeTexWave")
+    fib_map = nt.nodes.new("ShaderNodeMapping")
+    fibre = nt.nodes.new("ShaderNodeTexNoise")
+    mix = nt.nodes.new("ShaderNodeMath")
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    for n, loc in ((tc, (-1100, 0)), (wave, (-850, 150)), (fib_map, (-850, -200)), (fibre, (-650, -200)),
+                   (mix, (-450, 0)), (ramp, (-250, 0)), (bsdf, (50, 0)), (out, (350, 0))):
+        n.location = loc
+    wave.wave_type, wave.bands_direction = "BANDS", "X"
+    wave.inputs["Scale"].default_value = 160.0
+    wave.inputs["Distortion"].default_value = 1.5
+    wave.inputs["Detail"].default_value = 2.0
+    nt.links.new(tc.outputs["Object"], wave.inputs["Vector"])
+    nt.links.new(tc.outputs["Object"], fib_map.inputs["Vector"])
+    fib_map.inputs["Scale"].default_value = (3000.0, 40.0, 3000.0)
+    nt.links.new(fib_map.outputs["Vector"], fibre.inputs["Vector"])
+    mix.operation = "MULTIPLY_ADD"
+    mix.inputs[1].default_value = 0.35
+    nt.links.new(fibre.outputs["Fac"], mix.inputs[0])
+    nt.links.new(wave.outputs["Fac"], mix.inputs[2])
+    nt.links.new(mix.outputs["Value"], ramp.inputs["Fac"])
+    el = ramp.color_ramp.elements
+    el[0].position, el[0].color = 0.25, (*wood["light"], 1)
+    el[1].position, el[1].color = 1.0, (*wood["dark"], 1)
+    nt.links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
+    bsdf.inputs["Roughness"].default_value = 0.55
+    bsdf.inputs["Coat Weight"].default_value = 0.3
+    bsdf.inputs["Coat Roughness"].default_value = 0.2
+    _bump(nt, bsdf, fibre.outputs["Fac"], 0.05, (-200, -300))
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
     return mat
 
 
@@ -98,7 +193,7 @@ def _mesh(part):
     pos = part["positions"]
     verts = [(pos[i] * MM, pos[i + 1] * MM, pos[i + 2] * MM) for i in range(0, len(pos), 3)]
     faces, mats = [], []
-    order = list(props.MAT_SLOTS)
+    order = list(MESH_MATS)
     for mat, ids in part["groups"].items():
         for i in range(0, len(ids), 3):
             faces.append(ids[i:i + 3])
@@ -161,6 +256,11 @@ def rebuild(context):
     col = _collection(context)
     for slot in props.MAT_SLOTS:
         _material(slot, p["materials"][slot])
+    _plate_finish(p["faceplate"]["finish"])
+    _wood_material(p["faceplate"]["sides"]["wood"])
+    _fixed_material("screw", (0.7, 0.7, 0.72), 1.0, 0.3)
+    _fixed_material("recess", (0.005, 0.005, 0.005), 0.0, 0.6)
+    plate = p["type"] == "faceplate"
 
     rig = _object(col, RIG, None)
     rig.empty_display_type = "CIRCLE"
@@ -196,7 +296,8 @@ def rebuild(context):
         panel_me.materials.append(None)
     panel_me.materials[0] = _panel_material(p["lighting"]["panelColor"])
     panel.is_shadow_catcher = True
-    panel.hide_render = not p["export"]["shadow"]
+    panel.hide_render = plate or not p["export"]["shadow"]
+    panel.hide_viewport = plate
 
     # lights
     lib = presets.LIBRARY["lighting"].get(p["lighting"]["preset"], presets.LIBRARY["lighting"]["studio"])
@@ -217,7 +318,7 @@ def rebuild(context):
     pd.lens = 100
     pd.clip_start, pd.clip_end = 0.001, 10
     pv = _object(col, CAM_PREVIEW, pd)
-    near = max(built["width"], built["length"], built["height"]) * MM * 1.6
+    near = max(built["width"], built["length"], built["height"]) * MM * (0.8 if plate else 1.6)
     pv.location = (0, -near * 4.2, near * 3.3)
     _track(pv, rig)
     if context.scene.camera is None:
@@ -240,13 +341,21 @@ def apply_value(context):
 
 # ===== Marks preview (viewport only; marks are exported as separate 2D layers) =====
 def has_marks(p):
-    return p["type"] == "knob" and (p["knob"]["scale"]["enabled"] or p["knob"]["ring"]["enabled"])
+    if p["type"] == "knob":
+        return p["knob"]["scale"]["enabled"] or p["knob"]["ring"]["enabled"]
+    if p["type"] == "slider":
+        sl = p["slider"]
+        return sl["track"]["enabled"] or sl["scale"]["enabled"] or sl["light"]["enabled"]
+    return False
 
 
-def draw_marks(p, value, w, h, layers=("scale", "ring")):
-    """Straight-alpha RGBA (rows top-down) of the marks for one frame of w x h pixels."""
+def draw_marks(p, value, w, h, layers=("track", "scale", "ring")):
+    """Straight-alpha RGBA (rows top-down) of the marks for one frame of w x h pixels.
+    "ring" is the knob value ring or the slider value light."""
     buf = marks_raster.new_buffer(w, h)
     s = w / _extent["w"]
+    if "track" in layers:
+        marks_raster.draw_layer(buf, marks.build_track(p), s, w / 2, h / 2)
     if "scale" in layers:
         marks_raster.draw_layer(buf, marks.build_scale(p), s, w / 2, h / 2)
     if "ring" in layers:
@@ -268,10 +377,11 @@ def _marks_plane(col):
     ob.scale = (_extent["w"] * MM, _extent["h"] * MM, 1)
 
     img = bpy.data.images.get(MARKS)
-    if img is None or tuple(img.size) != (MARKS_PREVIEW_PX, MARKS_PREVIEW_PX):
+    size = _preview_size()
+    if img is None or tuple(img.size) != size:
         if img:
             bpy.data.images.remove(img)
-        img = bpy.data.images.new(MARKS, MARKS_PREVIEW_PX, MARKS_PREVIEW_PX, alpha=True)
+        img = bpy.data.images.new(MARKS, *size, alpha=True)
         img.alpha_mode = "STRAIGHT"
     mat = bpy.data.materials.get(MARKS)
     if mat is None:
@@ -299,6 +409,14 @@ def _marks_plane(col):
         me.materials.append(mat)
 
 
+def _preview_size():
+    """Preview image size: longest side MARKS_PREVIEW_PX, same aspect as the frame."""
+    w, h = _extent["w"], _extent["h"]
+    if w >= h:
+        return MARKS_PREVIEW_PX, max(1, round(MARKS_PREVIEW_PX * h / w))
+    return max(1, round(MARKS_PREVIEW_PX * w / h)), MARKS_PREVIEW_PX
+
+
 def update_marks_preview(p, value):
     ob = bpy.data.objects.get(MARKS)
     if ob is None or _extent["w"] <= 0:
@@ -308,7 +426,7 @@ def update_marks_preview(p, value):
     if not show:
         return
     img = bpy.data.images[MARKS]
-    px = draw_marks(p, value, MARKS_PREVIEW_PX, MARKS_PREVIEW_PX)
+    px = draw_marks(p, value, *img.size)
     img.pixels.foreach_set(px[::-1].astype("float32").ravel())
     img.update()
 
@@ -316,8 +434,9 @@ def update_marks_preview(p, value):
 def frame_sizes(p, built):
     ext_w, ext_h = geometry.frame_extent(p, built)
     out = []
+    base = p["faceplate"]["imageWidth"] if p["type"] == "faceplate" else p["export"]["size"]
     for s in p["export"]["scales"]:
-        w = round(p["export"]["size"] * s)
+        w = round(base * s)
         out.append({"scale": s, "w": w, "h": round(w * ext_h / ext_w)})
     return out
 
