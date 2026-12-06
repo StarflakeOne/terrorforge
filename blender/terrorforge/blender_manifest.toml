@@ -1,0 +1,15 @@
+schema_version = "1.0.0"
+
+id = "terrorforge"
+version = "0.1.0"
+name = "TerrorForge"
+tagline = "Photoreal knob and slider filmstrips for plugin UIs"
+maintainer = "StarflakeOne"
+type = "add-on"
+blender_version_min = "5.2.0"
+license = ["SPDX:GPL-3.0-or-later"]
+category = "Render"
+tags = ["Render", "Mesh"]
+
+[permissions]
+files = "Reads and writes presets and filmstrip images"

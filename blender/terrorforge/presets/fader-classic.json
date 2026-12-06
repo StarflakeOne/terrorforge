@@ -1,0 +1,8 @@
+{
+  "format": "terrorforge-preset", "version": 1, "name": "Fader Classic", "type": "slider",
+  "slider": {
+    "width": 11.0, "length": 22.0, "height": 9.0, "fillet": 0.8, "squareness": 8.0, "taper": 0.8, "travel": 60.0,
+    "top": { "style": "ridged", "depth": 0.8, "ridges": 4, "ridgeHeight": 0.5 },
+    "indicator": { "style": "line", "width": 0.8 }
+  }
+}

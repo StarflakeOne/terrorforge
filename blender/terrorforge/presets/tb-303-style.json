@@ -1,0 +1,12 @@
+{
+  "format": "terrorforge-preset", "version": 1, "name": "TB-303 Style", "type": "knob",
+  "knob": {
+    "baseDiameter": 15.2, "topDiameter": 13.8, "height": 12.0, "fillet": 1.1,
+    "knurl": { "count": 32, "depth": 0.28, "fade": 1.2 },
+    "indicator": { "style": "line", "width": 0.9, "start": 0.2, "end": 0.92 }
+  },
+  "materials": {
+    "body": { "preset": "silver-plastic", "color": [0.62, 0.62, 0.64], "metallic": 0.75, "roughness": 0.33, "coat": 0.0 },
+    "indicator": { "preset": "black-paint", "color": [0.015, 0.015, 0.015], "metallic": 0.0, "roughness": 0.5, "coat": 0.0 }
+  }
+}

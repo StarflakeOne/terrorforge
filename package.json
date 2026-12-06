@@ -1,0 +1,13 @@
+{
+  "name": "terrorforge",
+  "version": "0.1.0",
+  "description": "TerrorForge web designer build tooling",
+  "scripts": {
+    "build": "python3 tools/build.py"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "three": "^0.187.0"
+  },
+  "private": true
+}

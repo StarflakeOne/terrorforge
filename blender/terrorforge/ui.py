@@ -1,0 +1,208 @@
+"""Operators and the TerrorForge sidebar panel (3D View > Sidebar > TerrorForge)."""
+import json
+
+import bpy
+from bpy_extras.io_utils import ExportHelper, ImportHelper
+
+from . import presets, props, render, scene
+
+
+# ===== Operators =====
+class TF_OT_apply_preset(bpy.types.Operator):
+    bl_idname = "terrorforge.apply_preset"
+    bl_label = "Apply Preset"
+    bl_description = "Load the selected built-in preset"
+    bl_options = {"REGISTER", "UNDO"}
+
+    def execute(self, context):
+        p = context.scene.terrorforge
+        props.from_preset(p, presets.by_name(p.preset), context)
+        return {"FINISHED"}
+
+
+class TF_OT_rebuild(bpy.types.Operator):
+    bl_idname = "terrorforge.rebuild"
+    bl_label = "Build"
+    bl_description = "Build the control, lights and cameras in the TerrorForge collection"
+    bl_options = {"REGISTER", "UNDO"}
+
+    def execute(self, context):
+        scene.rebuild(context)
+        return {"FINISHED"}
+
+
+class TF_OT_load_preset(bpy.types.Operator, ImportHelper):
+    bl_idname = "terrorforge.load_preset"
+    bl_label = "Load Preset"
+    bl_description = "Load a TerrorForge preset (.json), e.g. one saved from the web app"
+    filename_ext = ".json"
+    filter_glob: bpy.props.StringProperty(default="*.json", options={"HIDDEN"})
+
+    def execute(self, context):
+        try:
+            props.from_preset(context.scene.terrorforge, presets.load_file(self.filepath), context)
+        except (OSError, ValueError, KeyError) as e:
+            self.report({"ERROR"}, f"Could not load preset: {e}")
+            return {"CANCELLED"}
+        return {"FINISHED"}
+
+
+class TF_OT_save_preset(bpy.types.Operator, ExportHelper):
+    bl_idname = "terrorforge.save_preset"
+    bl_label = "Save Preset"
+    bl_description = "Save the current settings as a TerrorForge preset (.json)"
+    filename_ext = ".json"
+    filter_glob: bpy.props.StringProperty(default="*.json", options={"HIDDEN"})
+
+    def invoke(self, context, event):
+        self.filepath = render.slug(context.scene.terrorforge.name) + ".json"
+        return super().invoke(context, event)
+
+    def execute(self, context):
+        with open(self.filepath, "w", encoding="utf-8") as f:
+            json.dump(props.to_preset(context.scene.terrorforge), f, indent=2)
+        return {"FINISHED"}
+
+
+class TF_OT_render_filmstrip(bpy.types.Operator):
+    bl_idname = "terrorforge.render_filmstrip"
+    bl_label = "Render Filmstrip"
+    bl_description = "Render all frames with Cycles and write filmstrips, manifest and preset"
+
+    def execute(self, context):
+        folder = render.render_filmstrip(context)
+        self.report({"INFO"}, f"Filmstrip written to {folder}")
+        return {"FINISHED"}
+
+
+# ===== Panel =====
+def _section(layout, p, prop, title, toggle=None):
+    box = layout.box()
+    row = box.row(align=True)
+    row.prop(p, prop, icon="DOWNARROW_HLT" if getattr(p, prop) else "RIGHTARROW", emboss=False, text="")
+    if toggle:
+        row.prop(p, props.key(toggle), text="")
+    row.label(text=title)
+    if not getattr(p, prop) or (toggle and not getattr(p, props.key(toggle))):
+        return None
+    col = box.column(align=True)
+    col.use_property_split = True
+    col.use_property_decorate = False
+    return col
+
+
+def _fields(col, p, paths):
+    for path in paths:
+        col.prop(p, props.key(path))
+
+
+def _material(col, p, slot, title):
+    col.separator()
+    col.label(text=title)
+    col.prop(p, f"mat_{slot}_preset")
+    col.prop(p, f"mat_{slot}_color")
+    col.prop(p, f"mat_{slot}_metallic")
+    col.prop(p, f"mat_{slot}_roughness")
+    col.prop(p, f"mat_{slot}_coat")
+
+
+class TF_PT_main(bpy.types.Panel):
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "UI"
+    bl_category = "TerrorForge"
+    bl_label = "TerrorForge"
+
+    def draw(self, context):
+        p = context.scene.terrorforge
+        ui = context.window_manager.terrorforge_ui
+        lay = self.layout
+
+        row = lay.row(align=True)
+        row.prop(p, "preset", text="")
+        row.operator("terrorforge.apply_preset", text="", icon="IMPORT")
+        row = lay.row(align=True)
+        row.operator("terrorforge.load_preset", text="Load…", icon="FILE_FOLDER")
+        row.operator("terrorforge.save_preset", text="Save…", icon="FILE_TICK")
+        col = lay.column()
+        col.use_property_split = True
+        col.prop(p, "name")
+        lay.row().prop(p, "type", expand=True)
+
+        knob = p.type == "knob"
+        if knob:
+            c = _section(lay, ui, "shape", "Shape")
+            if c:
+                _fields(c, p, ("knob.baseDiameter", "knob.topDiameter", "knob.height", "knob.fillet"))
+            c = _section(lay, ui, "knurl", "Knurl")
+            if c:
+                _fields(c, p, ("knob.knurl.count", "knob.knurl.depth", "knob.knurl.fade"))
+            c = _section(lay, ui, "skirt", "Skirt", toggle="knob.skirt.enabled")
+            if c:
+                _fields(c, p, ("knob.skirt.diameter", "knob.skirt.height", "knob.skirt.bevel"))
+            c = _section(lay, ui, "insert", "Insert", toggle="knob.insert.enabled")
+            if c:
+                _fields(c, p, ("knob.insert.diameter", "knob.insert.depth"))
+            c = _section(lay, ui, "indicator", "Indicator")
+            if c:
+                _fields(c, p, ("knob.indicator.style", "knob.indicator.width", "knob.indicator.start",
+                               "knob.indicator.end"))
+        else:
+            c = _section(lay, ui, "shape", "Shape")
+            if c:
+                _fields(c, p, ("slider.width", "slider.length", "slider.height", "slider.fillet",
+                               "slider.squareness", "slider.taper", "slider.travel"))
+            c = _section(lay, ui, "top", "Top")
+            if c:
+                _fields(c, p, ("slider.top.style", "slider.top.depth", "slider.top.ridges", "slider.top.ridgeHeight"))
+            c = _section(lay, ui, "indicator", "Indicator")
+            if c:
+                _fields(c, p, ("slider.indicator.style", "slider.indicator.width"))
+
+        c = _section(lay, ui, "materials", "Materials")
+        if c:
+            _material(c, p, "body", "Body")
+            if knob and p.knob__insert__enabled:
+                _material(c, p, "insert", "Insert")
+            if knob and p.knob__skirt__enabled:
+                _material(c, p, "skirt", "Skirt")
+            _material(c, p, "indicator", "Indicator")
+        c = _section(lay, ui, "lighting", "Lighting")
+        if c:
+            c.prop(p, "lighting_preset")
+            c.prop(p, "lighting_panelColor")
+        c = _section(lay, ui, "export", "Export")
+        if c:
+            _fields(c, p, ("export.frames",))
+            if knob:
+                _fields(c, p, ("export.angleRange",))
+            _fields(c, p, ("export.size", "export.margin", "export.shadow"))
+            row = c.row(heading="Scales", align=True)
+            for i, s in enumerate(props.SCALES):
+                row.prop(p, "export_scales", index=i, text=f"{s}x", toggle=True)
+            c.prop(p, "samples")
+            c.prop(p, "output_dir")
+
+        lay.separator()
+        col = lay.column()
+        col.use_property_split = True
+        col.prop(p, "value", slider=True)
+        row = lay.row(align=True)
+        row.scale_y = 1.4
+        row.operator("terrorforge.rebuild", icon="MESH_CYLINDER")
+        row.operator("terrorforge.render_filmstrip", icon="RENDER_ANIMATION")
+
+
+class TF_UIState(bpy.types.PropertyGroup):
+    shape: bpy.props.BoolProperty(default=True)
+    knurl: bpy.props.BoolProperty(default=True)
+    skirt: bpy.props.BoolProperty(default=True)
+    insert: bpy.props.BoolProperty(default=True)
+    top: bpy.props.BoolProperty(default=True)
+    indicator: bpy.props.BoolProperty(default=True)
+    materials: bpy.props.BoolProperty(default=False)
+    lighting: bpy.props.BoolProperty(default=False)
+    export: bpy.props.BoolProperty(default=False)
+
+
+CLASSES = (TF_UIState, TF_OT_apply_preset, TF_OT_rebuild, TF_OT_load_preset, TF_OT_save_preset,
+           TF_OT_render_filmstrip, TF_PT_main)

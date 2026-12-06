@@ -1,0 +1,35 @@
+{
+  "format": "terrorforge-preset",
+  "version": 1,
+  "name": "Untitled",
+  "type": "knob",
+  "knob": {
+    "baseDiameter": 16.0,
+    "topDiameter": 14.6,
+    "height": 12.0,
+    "fillet": 1.0,
+    "knurl": { "count": 0, "depth": 0.3, "fade": 1.2 },
+    "skirt": { "enabled": false, "diameter": 24.0, "height": 2.2, "bevel": 0.6 },
+    "insert": { "enabled": false, "diameter": 9.0, "depth": 0.3 },
+    "indicator": { "style": "line", "width": 0.9, "start": 0.2, "end": 0.92 }
+  },
+  "slider": {
+    "width": 12.0,
+    "length": 20.0,
+    "height": 9.0,
+    "fillet": 1.0,
+    "squareness": 6.0,
+    "taper": 0.6,
+    "travel": 60.0,
+    "top": { "style": "flat", "depth": 0.8, "ridges": 4, "ridgeHeight": 0.5 },
+    "indicator": { "style": "line", "width": 0.8 }
+  },
+  "materials": {
+    "body": { "preset": "black-plastic", "color": [0.012, 0.012, 0.013], "metallic": 0.0, "roughness": 0.38, "coat": 0.0 },
+    "insert": { "preset": "brushed-aluminium", "color": [0.8, 0.8, 0.82], "metallic": 1.0, "roughness": 0.28, "coat": 0.0 },
+    "skirt": { "preset": "black-plastic", "color": [0.012, 0.012, 0.013], "metallic": 0.0, "roughness": 0.38, "coat": 0.0 },
+    "indicator": { "preset": "white-paint", "color": [0.85, 0.85, 0.82], "metallic": 0.0, "roughness": 0.5, "coat": 0.0 }
+  },
+  "lighting": { "preset": "studio", "panelColor": [0.6, 0.6, 0.62] },
+  "export": { "frames": 101, "angleRange": 270, "size": 64, "scales": [1, 2, 3], "margin": 1.6, "shadow": true }
+}

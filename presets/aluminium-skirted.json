@@ -1,0 +1,13 @@
+{
+  "format": "terrorforge-preset", "version": 1, "name": "Aluminium Skirted", "type": "knob",
+  "knob": {
+    "baseDiameter": 17.0, "topDiameter": 15.6, "height": 13.0, "fillet": 0.8,
+    "knurl": { "count": 40, "depth": 0.25, "fade": 1.0 },
+    "skirt": { "enabled": true, "diameter": 25.0, "height": 2.4, "bevel": 0.7 },
+    "insert": { "enabled": true, "diameter": 11.5, "depth": 0.35 },
+    "indicator": { "style": "skirt-line", "width": 0.9, "start": 0.2, "end": 0.92 }
+  },
+  "materials": {
+    "insert": { "preset": "brushed-aluminium", "color": [0.8, 0.8, 0.82], "metallic": 1.0, "roughness": 0.28, "coat": 0.0 }
+  }
+}

@@ -1,0 +1,71 @@
+/* ===== Base ===== */
+:root {
+  --bg: #141518;
+  --panel: #1c1e22;
+  --panel-2: #24272c;
+  --line: #2f3238;
+  --text: #d6d8dc;
+  --muted: #8b8f97;
+  --accent: #ff7a1a;
+  --bar-h: 52px;
+  --side-w: 330px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
+button, select, input { font: inherit; color: inherit; }
+h3 { margin: 0 0 10px; font-size: 11px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; color: var(--accent); display: flex; align-items: center; gap: 8px; }
+
+/* ===== Top bar ===== */
+#topbar { height: var(--bar-h); display: flex; align-items: center; gap: 16px; padding: 0 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.brand { font-weight: 800; font-size: 16px; letter-spacing: .5px; width: calc(var(--side-w) - 32px); }
+.brand #version { font-weight: 500; font-size: 11px; color: var(--muted); margin-left: 6px; }
+.bar-group { display: flex; align-items: center; gap: 8px; flex: 1; }
+.bar-label { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+
+/* ===== Buttons + inputs ===== */
+button { background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+button:hover { border-color: #444851; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #111; font-weight: 700; }
+select, input[type=text], input[type=number] { background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 4px 6px; }
+select { min-width: 150px; }
+input[type=number] { width: 64px; }
+input[type=range] { accent-color: var(--accent); }
+input[type=checkbox] { accent-color: var(--accent); margin: 0; }
+input[type=color] { width: 44px; height: 24px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: none; }
+
+/* ===== Layout ===== */
+main { display: flex; height: calc(100% - var(--bar-h)); }
+#sidebar { width: var(--side-w); overflow-y: auto; background: var(--panel); border-right: 1px solid var(--line); padding: 12px; }
+#viewport { flex: 1; position: relative; min-width: 0; }
+#view3d { width: 100%; height: 100%; display: block; }
+#filmstrip { width: var(--side-w); background: var(--panel); border-left: 1px solid var(--line); padding: 12px; display: flex; flex-direction: column; gap: 12px; }
+
+/* ===== Sidebar sections ===== */
+.sec { background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 10px; }
+.row { display: flex; align-items: center; gap: 8px; min-height: 30px; }
+.row .lbl { width: 108px; flex: none; color: var(--muted); }
+.row .num { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
+.row .num input[type=range] { flex: 1; min-width: 0; }
+.row .unit { width: 18px; flex: none; color: var(--muted); font-size: 11px; }
+.row input[type=text], .row select { flex: 1; min-width: 0; }
+.seg { display: flex; flex: 1; }
+.seg button { flex: 1; border-radius: 0; }
+.seg button:first-child { border-radius: 6px 0 0 6px; }
+.seg button:last-child { border-radius: 0 6px 6px 0; border-left: none; }
+.seg button.on { background: var(--accent); border-color: var(--accent); color: #111; font-weight: 700; }
+.scales { display: flex; gap: 14px; }
+.scales label { display: flex; align-items: center; gap: 5px; }
+.mat { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 8px; }
+.mat:first-of-type { border-top: none; padding-top: 0; margin-top: 0; }
+.mat-title { font-weight: 600; margin-bottom: 2px; }
+
+/* ===== Filmstrip view ===== */
+#viewTopWrap { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; border-radius: 8px; border: 1px solid var(--line);
+  background: repeating-conic-gradient(#2a2c31 0 25%, #222428 0 50%) 0 0 / 16px 16px; }
+#viewTop { display: block; }
+#filmstrip .row input[type=range] { flex: 1; }
+#info { color: var(--muted); font-size: 12px; min-height: 34px; }
+
+/* ===== Export overlay ===== */
+#overlay { position: fixed; inset: 0; background: rgba(10, 10, 12, .72); display: flex; align-items: center; justify-content: center; font-size: 15px; z-index: 10; }
+#overlay[hidden] { display: none; }

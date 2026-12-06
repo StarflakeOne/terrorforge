@@ -1,0 +1,11 @@
+{
+  "format": "terrorforge-preset", "version": 1, "name": "Rubber Knob", "type": "knob",
+  "knob": {
+    "baseDiameter": 18.0, "topDiameter": 17.0, "height": 11.0, "fillet": 2.0,
+    "knurl": { "count": 48, "depth": 0.2, "fade": 2.0 },
+    "indicator": { "style": "dot", "width": 1.2, "start": 0.7, "end": 0.7 }
+  },
+  "materials": {
+    "body": { "preset": "rubber", "color": [0.02, 0.02, 0.02], "metallic": 0.0, "roughness": 0.85, "coat": 0.0 }
+  }
+}

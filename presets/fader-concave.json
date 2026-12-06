@@ -1,0 +1,12 @@
+{
+  "format": "terrorforge-preset", "version": 1, "name": "Fader Concave", "type": "slider",
+  "slider": {
+    "width": 13.0, "length": 18.0, "height": 10.0, "fillet": 1.4, "squareness": 5.0, "taper": 0.4, "travel": 60.0,
+    "top": { "style": "concave", "depth": 1.0, "ridges": 0, "ridgeHeight": 0.5 },
+    "indicator": { "style": "line", "width": 0.8 }
+  },
+  "materials": {
+    "body": { "preset": "white-plastic", "color": [0.78, 0.78, 0.76], "metallic": 0.0, "roughness": 0.35, "coat": 0.0 },
+    "indicator": { "preset": "black-paint", "color": [0.015, 0.015, 0.015], "metallic": 0.0, "roughness": 0.5, "coat": 0.0 }
+  }
+}
