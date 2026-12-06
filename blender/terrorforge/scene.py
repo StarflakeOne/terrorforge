@@ -433,11 +433,13 @@ def update_marks_preview(p, value):
 
 
 def frame_sizes(p, built):
+    if p["type"] == "faceplate":
+        fp = p["faceplate"]
+        return [{"scale": s, "w": round(fp["widthPx"] * s), "h": round(fp["heightPx"] * s)} for s in p["export"]["scales"]]
     ext_w, ext_h = geometry.frame_extent(p, built)
     out = []
-    base = p["faceplate"]["imageWidth"] if p["type"] == "faceplate" else p["export"]["size"]
     for s in p["export"]["scales"]:
-        w = round(base * s)
+        w = round(p["export"]["size"] * s)
         out.append({"scale": s, "w": w, "h": round(w * ext_h / ext_w)})
     return out
 

@@ -1,5 +1,13 @@
 # Release Notes
 
+## 0.3.2
+
+- **Faceplate size in pixels**: Width and Height now set the exported 1x image size exactly (wood sides included); a new Detail scale (px per mm) sets how large screws, edges and wood sides appear, so resizing the plate no longer shrinks its details. Image width is gone, replaced by Width
+- Presets saved by 0.3.0–0.3.1 are converted on load and keep their look
+- **Web 3D view**: scale marks, tracks and unlit LEDs are now printed on a lit surface that takes the controls' shadows; only lit LEDs, value lights and their glow shine on their own
+- **Web 3D view**: soft shadows without striped edges, and no more dotted line where the shadow area ended
+- **Web 3D view**: sliders without track, scale or light are framed by the cap instead of the full travel, so they no longer appear tiny
+
 ## 0.3.1
 
 - **Wood sides**: adjustable height above the plate

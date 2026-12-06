@@ -54,7 +54,7 @@ for (const p of PRESETS) {
       for (const head of ["cylinder", "domed", "flat"]) for (const count of [4, 6, 8]) {
         const t = structuredClone(s);
         Object.assign(t.faceplate.screws, { enabled: true, style, head, count, randomRotation: true, seed: 7 });
-        Object.assign(t.faceplate.sides, { enabled: true, height: 5.5 });
+        Object.assign(t.faceplate.sides, { enabled: true, height: 5.5 }); t.faceplate.detailScale = 3.3;
         variants.push(buildControl(t));
       }
   }
@@ -134,7 +134,7 @@ def main():
                     for count in (4, 6, 8):
                         t = merge(preset, {"faceplate": {"screws": {"enabled": True, "style": style, "head": head,
                                                                     "count": count, "randomRotation": True, "seed": 7},
-                                                         "sides": {"enabled": True, "height": 5.5}}})
+                                                         "sides": {"enabled": True, "height": 5.5}, "detailScale": 3.3}})
                         pv.append(geometry.build_control(t))
         same &= close(pv, ref["variants"])
         ok &= same

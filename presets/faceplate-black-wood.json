@@ -4,8 +4,9 @@
   "name": "Faceplate Black Wood",
   "type": "faceplate",
   "faceplate": {
-    "width": 160.0,
-    "height": 80.0,
+    "widthPx": 800,
+    "heightPx": 340,
+    "detailScale": 4.26,
     "cornerRadius": 0.6,
     "bevel": 0.4,
     "finish": "grain",
@@ -25,8 +26,7 @@
       "inset": 4.5,
       "randomRotation": true,
       "seed": 1
-    },
-    "imageWidth": 800
+    }
   },
   "materials": {
     "plate": {

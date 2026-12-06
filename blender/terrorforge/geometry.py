@@ -380,15 +380,22 @@ def screw_positions(a, b, ins, count):
     return pts
 
 
+def faceplate_size(fp):
+    """Plate size in mm from the image size in pixels: widthPx covers the plate plus both wood sides."""
+    ds = max(fp["detailScale"], 0.1)
+    sw = max(fp["sides"]["width"], 1) if fp["sides"]["enabled"] else 0
+    return max(fp["widthPx"] / ds - 2 * sw, 10), max(fp["heightPx"] / ds, 10), sw
+
+
 def build_faceplate(fp):
     plate = new_part("plate")
-    a, b = fp["width"] / 2, fp["height"] / 2
+    w, h, sw = faceplate_size(fp)
+    a, b = w / 2, h / 2
     add_rounded_box(plate, "plate", 0, 0, a, b, fp["cornerRadius"], 0, PLATE_T, fp["bevel"])
-    sides, sw = None, 0
+    sides = None
     rise = max(fp["sides"]["height"], 0)
     if fp["sides"]["enabled"]:
         sides = new_part("sides")
-        sw = max(fp["sides"]["width"], 1)
         for sx in (-1, 1):
             add_rounded_box(sides, "wood", sx * (a + sw / 2), 0, sw / 2, b, min(1.5, sw / 2), 0, PLATE_T + rise, 1.0)
     screws = None
@@ -400,7 +407,7 @@ def build_faceplate(fp):
             angle = rnd() * math.pi * 2 if sc["randomRotation"] else 0
             add_screw(screws, x, y, sc["diameter"], sc["style"], sc["head"], angle, PLATE_T)
     parts = [p for p in (plate, sides, screws) if p and p["positions"]]
-    return {"parts": parts, "width": fp["width"] + 2 * sw, "length": fp["height"],
+    return {"parts": parts, "width": w + 2 * sw, "length": h,
             "height": PLATE_T + (rise if sides else 0)}
 
 

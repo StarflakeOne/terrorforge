@@ -344,15 +344,22 @@ function screwPositions(a, b, ins, count) {
   return pts;
 }
 
+// Plate size in mm from the image size in pixels: widthPx covers the plate plus both wood sides
+export function faceplateSize(fp) {
+  const ds = Math.max(fp.detailScale, 0.1);
+  const sw = fp.sides.enabled ? Math.max(fp.sides.width, 1) : 0;
+  return { w: Math.max(fp.widthPx / ds - 2 * sw, 10), h: Math.max(fp.heightPx / ds, 10), sw };
+}
+
 function buildFaceplate(fp) {
   const plate = newPart("plate");
-  const a = fp.width / 2, b = fp.height / 2;
+  const { w, h, sw } = faceplateSize(fp);
+  const a = w / 2, b = h / 2;
   addRoundedBox(plate, "plate", 0, 0, a, b, fp.cornerRadius, 0, PLATE_T, fp.bevel);
-  let sides = null, sw = 0;
+  let sides = null;
   const rise = Math.max(fp.sides.height, 0);
   if (fp.sides.enabled) {
     sides = newPart("sides");
-    sw = Math.max(fp.sides.width, 1);
     for (const sx of [-1, 1]) {
       addRoundedBox(sides, "wood", sx * (a + sw / 2), 0, sw / 2, b, Math.min(1.5, sw / 2), 0, PLATE_T + rise, 1.0);
     }
@@ -367,8 +374,8 @@ function buildFaceplate(fp) {
       addScrew(screws, x, y, sc.diameter, sc.style, sc.head, angle, PLATE_T);
     }
   }
-  return { parts: [plate, sides, screws].filter(p => p && p.positions.length), width: fp.width + 2 * sw,
-    length: fp.height, height: PLATE_T + (sides ? rise : 0) };
+  return { parts: [plate, sides, screws].filter(p => p && p.positions.length), width: w + 2 * sw,
+    length: h, height: PLATE_T + (sides ? rise : 0) };
 }
 
 // ===== Public =====

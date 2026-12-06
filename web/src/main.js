@@ -25,6 +25,23 @@ function setPath(o, p, v) {
   ks.reduce((a, k) => a[k], o)[last] = v;
 }
 
+// Bring presets saved by older versions up to date (same as presets.py migrate)
+function migrate(data) {
+  const fp = data.faceplate;
+  if (fp && "width" in fp && !("widthPx" in fp)) {
+    // 0.3.0-0.3.1: plate size in mm plus image width in px
+    const sides = fp.sides || {};
+    const sw = sides.enabled ? (sides.width ?? 14) : 0;
+    const total = fp.width + 2 * sw;
+    const scale = (fp.imageWidth ?? 800) / total;
+    fp.widthPx = Math.round(total * scale);
+    fp.heightPx = Math.round((fp.height ?? 80) * scale);
+    fp.detailScale = Math.round(scale * 100) / 100;
+  }
+  if (fp) for (const k of ["width", "height", "imageWidth"]) delete fp[k];
+  return data;
+}
+
 let state = merge(DEFAULTS, PRESETS.find(p => p.name === "TB-303 Style") || PRESETS[0]);
 let value = 0.5;
 
@@ -147,7 +164,7 @@ function makeView(canvas, opts) {
   renderer.toneMapping = THREE.AgXToneMapping;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.VSMShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   const scene = new THREE.Scene();
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(studioEnvironment(), 0.02).texture;
@@ -227,8 +244,7 @@ function applyLighting() {
     const dir = new THREE.Vector3(...L.key.dir).normalize();
     v.key.position.copy(dir.multiplyScalar(size * 4));
     v.key.intensity = L.key.intensity * 2.6;
-    v.key.shadow.radius = 4 + L.key.softness * 16;
-    v.key.shadow.blurSamples = 16;
+    v.key.shadow.radius = 2 + L.key.softness * 6;
     const sc = v.key.shadow.camera;
     sc.left = sc.bottom = -size; sc.right = sc.top = size;
     sc.near = 1; sc.far = size * 10;
@@ -244,7 +260,8 @@ function applyLighting() {
   topCam.left = -ext.w / 2; topCam.right = ext.w / 2;
   topCam.top = ext.h / 2; topCam.bottom = -ext.h / 2;
   topCam.updateProjectionMatrix();
-  frameOrbit(size);
+  // frame the whole extent when marks or a faceplate fill it, otherwise just the control
+  frameOrbit(hasMarks() || plate ? size : Math.max(built.width, built.length, built.height) * 1.6);
 }
 
 // Keep the orbit view direction but move the camera when the subject size changes a lot
@@ -285,24 +302,47 @@ function paintMarks(ctx, v, layers = ["track", "scale", "ring"]) {
 }
 
 const marksTop = document.getElementById("viewTopMarks");
-const decalCanvas = document.createElement("canvas");
-decalCanvas.width = decalCanvas.height = 1024;
-const decalTex = new THREE.CanvasTexture(decalCanvas);
-decalTex.colorSpace = THREE.SRGBColorSpace;
-const decal = new THREE.Mesh(new THREE.PlaneGeometry(1, 1),
-  new THREE.MeshBasicMaterial({ map: decalTex, transparent: true, depthWrite: false, toneMapped: false }));
-decal.position.z = 0.01;
-views.orbit.scene.add(decal);
+// 3D view: printed marks on a lit plane (gets shadows), lit LEDs/lights + glow on an emissive plane above it
+function decalLayer(material, z) {
+  const canvas = Object.assign(document.createElement("canvas"), { width: 1024, height: 1024 });
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  material.map = tex;
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
+  mesh.position.z = z;
+  views.orbit.scene.add(mesh);
+  return { canvas, tex, mesh };
+}
+const decalPrint = decalLayer(new THREE.MeshStandardMaterial({ transparent: true, depthWrite: false, roughness: 0.6, metalness: 0 }), 0.01);
+decalPrint.mesh.receiveShadow = true;
+const decalGlow = decalLayer(new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false,
+  blending: THREE.AdditiveBlending }), 0.02);
+
+// Only the lit primitives of the value ring/light, with their glow
+function paintGlow(ctx, v) {
+  const { width: w, height: h } = ctx.canvas;
+  ctx.clearRect(0, 0, w, h);
+  const s = w / frameExtent(state, built).w;
+  drawLayer(ctx, buildRing(state, v).filter(p => p.lit), s, w / 2, h / 2, glowFor(state));
+}
 
 function drawMarks() {
   if (!built) return;
   paintMarks(marksTop.getContext("2d"), value);
-  decal.visible = hasMarks();
-  if (!decal.visible) return;
+  const show = hasMarks();
+  decalPrint.mesh.visible = decalGlow.mesh.visible = show;
+  if (!show) return;
   const ext = frameExtent(state, built);
-  decal.scale.set(ext.w, ext.h, 1);
-  paintMarks(decalCanvas.getContext("2d"), value);
-  decalTex.needsUpdate = true;
+  for (const d of [decalPrint, decalGlow]) {
+    // keep the canvas aspect equal to the frame so marks are not stretched
+    const hpx = Math.max(1, Math.round((1024 * ext.h) / ext.w));
+    if (d.canvas.height !== hpx) { d.canvas.height = hpx; d.tex.dispose(); }
+    d.mesh.scale.set(ext.w, ext.h, 1);
+  }
+  paintMarks(decalPrint.canvas.getContext("2d"), value);
+  paintGlow(decalGlow.canvas.getContext("2d"), value);
+  decalPrint.tex.needsUpdate = decalGlow.tex.needsUpdate = true;
 }
 
 // ===== Render loop =====
@@ -346,8 +386,9 @@ const CONTROL = p => p.type !== "faceplate";
 // [path, label, min, max, step, unit]
 const SECTIONS = [
   { title: "Shape", when: PLATE, fields: [
-    ["faceplate.width", "Width", 20, 600, 0.5, "mm"],
-    ["faceplate.height", "Height", 20, 400, 0.5, "mm"],
+    ["faceplate.widthPx", "Width", 100, 8000, 1, "px"],
+    ["faceplate.heightPx", "Height", 50, 8000, 1, "px"],
+    ["faceplate.detailScale", "Detail scale", 0.5, 20, 0.05, "px/mm"],
     ["faceplate.cornerRadius", "Corner radius", 0, 20, 0.1, "mm"],
     ["faceplate.bevel", "Edge rounding", 0, 1.8, 0.05, "mm"],
     ["faceplate.finish", "Finish", [["brushed", "Brushed"], ["grain", "Grain"], ["smooth", "Smooth"]]]] },
@@ -454,7 +495,6 @@ const SECTIONS = [
     ["export.frames", "Frames", 2, 256, 1, "", CONTROL],
     ["export.angleRange", "Rotation range", 30, 360, 1, "°", KNOB],
     ["export.size", "Frame width (1x)", 16, 512, 1, "px", CONTROL],
-    ["faceplate.imageWidth", "Image width (1x)", 100, 4000, 1, "px", PLATE],
     ["export.margin", "Margin", 0, 10, 0.1, "mm", CONTROL],
     ["export.scales", "Scales", "scales"],
     ["export.shadow", "Shadow", "check", 0, 0, "", CONTROL],
@@ -650,7 +690,7 @@ $("file").addEventListener("change", async e => {
   try {
     const data = JSON.parse(await f.text());
     if (data.format !== "terrorforge-preset") throw new Error("Not a TerrorForge preset");
-    state = merge(DEFAULTS, data);
+    state = merge(DEFAULTS, migrate(data));
     buildSidebar();
   } catch (err) {
     alert(`Could not load preset: ${err.message}`);
@@ -664,9 +704,11 @@ valueIn.addEventListener("input", () => { value = +valueIn.value; applyValue(); 
 
 function frameSizes() {
   const ext = frameExtent(state, built);
-  const base = PLATE(state) ? state.faceplate.imageWidth : state.export.size;
+  if (PLATE(state)) {
+    return state.export.scales.map(s => ({ scale: s, w: Math.round(state.faceplate.widthPx * s), h: Math.round(state.faceplate.heightPx * s) }));
+  }
   return state.export.scales.map(s => {
-    const w = Math.round(base * s);
+    const w = Math.round(state.export.size * s);
     return { scale: s, w, h: Math.round(w * ext.h / ext.w) };
   });
 }

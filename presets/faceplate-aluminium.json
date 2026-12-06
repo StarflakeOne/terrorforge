@@ -4,8 +4,9 @@
   "name": "Faceplate Aluminium",
   "type": "faceplate",
   "faceplate": {
-    "width": 160.0,
-    "height": 80.0,
+    "widthPx": 800,
+    "heightPx": 400,
+    "detailScale": 5.0,
     "cornerRadius": 1.0,
     "bevel": 0.5,
     "finish": "brushed",
@@ -25,7 +26,6 @@
       "inset": 4.0,
       "randomRotation": true,
       "seed": 1
-    },
-    "imageWidth": 800
+    }
   }
 }

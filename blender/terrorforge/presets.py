@@ -23,6 +23,24 @@ PRESETS = sorted((_read(p.name) for p in PRESET_DIR.glob("*.json") if not p.name
                  key=lambda p: p["name"].lower())
 
 
+def migrate(data):
+    """Bring presets saved by older versions up to date (in place)."""
+    fp = data.get("faceplate")
+    if fp and "width" in fp and "widthPx" not in fp:
+        # 0.3.0-0.3.1: plate size in mm plus image width in px
+        sides = fp.get("sides", {})
+        sw = sides.get("width", 14.0) if sides.get("enabled") else 0
+        total = fp["width"] + 2 * sw
+        scale = fp.get("imageWidth", 800) / total
+        fp["widthPx"] = round(total * scale)
+        fp["heightPx"] = round(fp.get("height", 80) * scale)
+        fp["detailScale"] = round(scale, 2)
+    if fp:
+        for k in ("width", "height", "imageWidth"):
+            fp.pop(k, None)
+    return data
+
+
 def by_name(name):
     for p in PRESETS:
         if p["name"] == name:
@@ -34,4 +52,4 @@ def load_file(path):
     data = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
     if data.get("format") != "terrorforge-preset":
         raise ValueError("Not a TerrorForge preset")
-    return merge(DEFAULTS, data)
+    return merge(DEFAULTS, migrate(data))

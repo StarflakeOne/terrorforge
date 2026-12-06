@@ -133,8 +133,8 @@ class TF_PT_main(bpy.types.Panel):
         if plate:
             c = _section(lay, ui, "shape", "Shape")
             if c:
-                _fields(c, p, ("faceplate.width", "faceplate.height", "faceplate.cornerRadius", "faceplate.bevel",
-                               "faceplate.finish"))
+                _fields(c, p, ("faceplate.widthPx", "faceplate.heightPx", "faceplate.detailScale",
+                               "faceplate.cornerRadius", "faceplate.bevel", "faceplate.finish"))
             c = _section(lay, ui, "sides", "Wood Sides", toggle="faceplate.sides.enabled")
             if c:
                 _fields(c, p, ("faceplate.sides.width", "faceplate.sides.height", "faceplate.sides.wood"))
@@ -228,9 +228,7 @@ class TF_PT_main(bpy.types.Panel):
             c.prop(p, "lighting_preset")
             c.prop(p, "lighting_panelColor")
         c = _section(lay, ui, "export", "Export")
-        if c and plate:
-            _fields(c, p, ("faceplate.imageWidth",))
-        elif c:
+        if c and not plate:
             _fields(c, p, ("export.frames",))
             if knob:
                 _fields(c, p, ("export.angleRange",))

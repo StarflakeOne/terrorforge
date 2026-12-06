@@ -46,7 +46,7 @@ main { display: flex; height: calc(100% - var(--bar-h)); }
 .row .lbl { width: 108px; flex: none; color: var(--muted); }
 .row .num { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
 .row .num input[type=range] { flex: 1; min-width: 0; }
-.row .unit { width: 18px; flex: none; color: var(--muted); font-size: 11px; }
+.row .unit { width: 30px; flex: none; color: var(--muted); font-size: 11px; }
 .row input[type=text], .row select { flex: 1; min-width: 0; }
 .seg { display: flex; flex: 1; margin-top: 8px; }
 .seg button { flex: 1; min-width: 0; padding: 6px 4px; border-radius: 0; }
