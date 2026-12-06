@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "terrorforge"
-version = "0.1.0"
+version = "0.2.0"
 name = "TerrorForge"
 tagline = "Photoreal knob and slider filmstrips for plugin UIs"
 maintainer = "StarflakeOne"

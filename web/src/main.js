@@ -2,8 +2,9 @@
 
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { buildControl, frameExtent, valueTransform } from "./geometry.js";
+import { buildRing, buildScale, glowFor } from "./marks.js";
+import { drawLayer } from "./marksCanvas.js";
 import { DEFAULTS, LIBRARY, PRESETS, VERSION } from "./presets.js";
 import { makeZip } from "./zip.js";
 
@@ -42,6 +43,29 @@ function syncMaterials() {
   }
 }
 
+// ===== Environment =====
+// Studio gradient matching the Blender add-on's world: dark floor, dim ceiling (Z-up)
+const ENV_STOPS = [[0.45, 0.015], [0.6, 0.16], [1.0, 0.5]];
+function studioEnvironment() {
+  const geo = new THREE.SphereGeometry(100, 64, 32);
+  const pos = geo.attributes.position;
+  const colors = [];
+  for (let i = 0; i < pos.count; i++) {
+    const t = (pos.getZ(i) / 100 + 1) / 2; // 0 = straight down, 1 = straight up
+    let v = ENV_STOPS[0][1];
+    for (let j = 1; j < ENV_STOPS.length; j++) {
+      const [p0, v0] = ENV_STOPS[j - 1], [p1, v1] = ENV_STOPS[j];
+      if (t >= p1) v = v1;
+      else if (t > p0) { v = v0 + ((v1 - v0) * (t - p0)) / (p1 - p0); break; }
+    }
+    colors.push(v, v, v * 1.03);
+  }
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  const env = new THREE.Scene();
+  env.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
+  return env;
+}
+
 // ===== Scenes =====
 // Two renderers: the orbit preview, and the top-down filmstrip view (also used for export).
 function makeView(canvas, opts) {
@@ -53,8 +77,7 @@ function makeView(canvas, opts) {
   renderer.shadowMap.type = THREE.VSMShadowMap;
   const scene = new THREE.Scene();
   const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.02).texture;
-  scene.environmentRotation.x = Math.PI / 2; // environment is Y-up, the scene is Z-up
+  scene.environment = pmrem.fromScene(studioEnvironment(), 0.02).texture;
   const spin = new THREE.Group();
   scene.add(spin);
   const panelMat = opts.export
@@ -151,6 +174,41 @@ function applyValue() {
     v.spin.rotation.z = t.rot;
     v.spin.position.y = t.y;
   }
+  drawMarks();
+}
+
+// ===== Marks (scale + value ring) =====
+const hasMarks = () => state.type === "knob" && (state.knob.scale.enabled || state.knob.ring.enabled);
+
+// Draw scale and ring for value v on a canvas covering the frame extent
+function paintMarks(ctx, v, layers = ["scale", "ring"]) {
+  const { width: w, height: h } = ctx.canvas;
+  ctx.clearRect(0, 0, w, h);
+  if (!hasMarks()) return;
+  const s = w / frameExtent(state, built).w;
+  if (layers.includes("scale")) drawLayer(ctx, buildScale(state), s, w / 2, h / 2, null);
+  if (layers.includes("ring")) drawLayer(ctx, buildRing(state, v), s, w / 2, h / 2, glowFor(state));
+}
+
+const marksTop = document.getElementById("viewTopMarks");
+const decalCanvas = document.createElement("canvas");
+decalCanvas.width = decalCanvas.height = 1024;
+const decalTex = new THREE.CanvasTexture(decalCanvas);
+decalTex.colorSpace = THREE.SRGBColorSpace;
+const decal = new THREE.Mesh(new THREE.PlaneGeometry(1, 1),
+  new THREE.MeshBasicMaterial({ map: decalTex, transparent: true, depthWrite: false, toneMapped: false }));
+decal.position.z = 0.01;
+views.orbit.scene.add(decal);
+
+function drawMarks() {
+  if (!built) return;
+  paintMarks(marksTop.getContext("2d"), value);
+  decal.visible = hasMarks();
+  if (!decal.visible) return;
+  const ext = frameExtent(state, built);
+  decal.scale.set(ext.w, ext.h, 1);
+  paintMarks(decalCanvas.getContext("2d"), value);
+  decalTex.needsUpdate = true;
 }
 
 // ===== Render loop =====
@@ -168,8 +226,13 @@ function sizeTopView() {
   const ext = frameExtent(state, built);
   const maxW = viewTopWrap.clientWidth - 24, maxH = viewTopWrap.clientHeight - 24;
   const s = Math.min(maxW / ext.w, maxH / ext.h);
+  const w = Math.round(ext.w * s), h = Math.round(ext.h * s);
   views.top.renderer.setPixelRatio(devicePixelRatio);
-  views.top.renderer.setSize(Math.round(ext.w * s), Math.round(ext.h * s));
+  views.top.renderer.setSize(w, h);
+  marksTop.width = Math.round(w * devicePixelRatio);
+  marksTop.height = Math.round(h * devicePixelRatio);
+  Object.assign(marksTop.style, { width: w + "px", height: h + "px" });
+  drawMarks();
 }
 addEventListener("resize", resize);
 let exporting = false;
@@ -211,6 +274,27 @@ const SECTIONS = [
   { title: "Insert", when: KNOB, toggle: "knob.insert.enabled", fields: [
     ["knob.insert.diameter", "Diameter", 1, 40, 0.1, "mm"],
     ["knob.insert.depth", "Depth", 0, 3, 0.05, "mm"]] },
+  { title: "Scale", when: KNOB, toggle: "knob.scale.enabled", fields: [
+    ["knob.scale.style", "Style", [["dots", "Dots"], ["numbers", "Numbers"], ["ticks", "Ticks"], ["triangles", "Triangles"]]],
+    ["knob.scale.count", "Count", 2, 41, 1, ""],
+    ["knob.scale.minor", "Minor marks", 0, 9, 1, "", p => ["dots", "ticks"].includes(p.knob.scale.style)],
+    ["knob.scale.gap", "Gap", 0, 10, 0.05, "mm"],
+    ["knob.scale.size", "Size", 0.3, 6, 0.05, "mm"],
+    ["knob.scale.width", "Line width", 0.05, 2, 0.05, "mm", p => ["numbers", "ticks"].includes(p.knob.scale.style)],
+    ["knob.scale.numberFrom", "From", -1000, 1000, 0.1, "", p => p.knob.scale.style === "numbers"],
+    ["knob.scale.numberTo", "To", -1000, 1000, 0.1, "", p => p.knob.scale.style === "numbers"],
+    ["knob.scale.color", "Color", "color"]] },
+  { title: "Value Ring", when: KNOB, toggle: "knob.ring.enabled", fields: [
+    ["knob.ring.style", "Style", [["arc", "Arc"], ["radial-bars", "Radial Bars"], ["round-leds", "Round LEDs"], ["square-leds", "Square LEDs"]]],
+    ["knob.ring.mode", "Mode", [["bipolar", "Bipolar"], ["pointer", "Pointer"], ["unipolar", "Unipolar"]]],
+    ["knob.ring.count", "Count", 2, 64, 1, ""],
+    ["knob.ring.gap", "Gap", 0, 10, 0.05, "mm"],
+    ["knob.ring.size", "Size", 0.2, 6, 0.05, "mm"],
+    ["knob.ring.width", "Width", 0.1, 4, 0.05, "mm", p => ["radial-bars", "square-leds"].includes(p.knob.ring.style)],
+    ["knob.ring.onColor", "On color", "color"],
+    ["knob.ring.offColor", "Off color", "color"],
+    ["knob.ring.offOpacity", "Off opacity", 0, 1, 0.01, ""],
+    ["knob.ring.glow", "Glow", 0, 1, 0.01, ""]] },
   { title: "Top", when: SLIDER, fields: [
     ["slider.top.style", "Style", [["concave", "Concave"], ["flat", "Flat"], ["ridged", "Ridged"]]],
     ["slider.top.depth", "Dish depth", 0, 4, 0.05, "mm"],
@@ -234,7 +318,8 @@ const SECTIONS = [
     ["export.size", "Frame width (1x)", 16, 512, 1, "px"],
     ["export.margin", "Margin", 0, 10, 0.1, "mm"],
     ["export.scales", "Scales", "scales"],
-    ["export.shadow", "Shadow", "check"]] },
+    ["export.shadow", "Shadow", "check"],
+    ["export.combined", "Combined strip", "check", 0, 0, "", p => hasMarks()]] },
 ];
 
 const MATERIAL_OPTIONS = Object.entries(LIBRARY.materials).map(([k, v]) => [k, v.label])
@@ -290,7 +375,7 @@ function fieldControl(f) {
   const [path, label, a, b, step, unit, when] = f;
   if (when && !when(state)) return null;
   const get = () => getPath(state, path), set = v => setPath(state, path, v);
-  if (Array.isArray(a)) return row(label, selectControl(get, set, a));
+  if (Array.isArray(a)) return row(label, selectControl(get, path.endsWith(".style") ? v => { set(v); buildSidebar(); } : set, a));
   if (a === "color") {
     const c = Object.assign(document.createElement("input"), { type: "color", value: linToHex(get()) });
     c.addEventListener("input", () => { set(hexToLin(c.value)); changed(); });
@@ -298,7 +383,7 @@ function fieldControl(f) {
   }
   if (a === "check") {
     const c = Object.assign(document.createElement("input"), { type: "checkbox", checked: get() });
-    c.addEventListener("change", () => { set(c.checked); changed(); });
+    c.addEventListener("change", () => { set(c.checked); buildSidebar(); changed(); });
     return row(label, c);
   }
   if (a === "scales") {
@@ -452,11 +537,24 @@ function updateInfo() {
 // ===== Export =====
 const MAX_CANVAS = 32767;
 const overlay = $("overlay");
+const canvasOf = (w, h) => Object.assign(document.createElement("canvas"), { width: w, height: h });
+const pngBytes = async c => new Uint8Array(await (await new Promise(res => c.toBlob(res, "image/png"))).arrayBuffer());
+
+// Layers in stacking order (bottom to top); every layer uses the same frame size
+function exportLayers() {
+  const out = [];
+  if (state.type === "knob" && state.knob.scale.enabled) out.push({ name: "scale", frames: 1, suffix: "_scale" });
+  if (state.type === "knob" && state.knob.ring.enabled) out.push({ name: "ring", frames: state.export.frames, suffix: "_ring" });
+  out.push({ name: "knob", frames: state.export.frames, suffix: "" });
+  return out;
+}
+
 $("export").addEventListener("click", async () => {
   const sizes = frameSizes();
-  const tooTall = sizes.find(f => f.h * state.export.frames > MAX_CANVAS);
+  const frames = state.export.frames;
+  const tooTall = sizes.find(f => f.h * frames > MAX_CANVAS);
   if (tooTall) {
-    alert(`The ${tooTall.scale}x filmstrip would be ${tooTall.h * state.export.frames} px tall (browser limit ${MAX_CANVAS} px). Reduce frames, frame width or scales.`);
+    alert(`The ${tooTall.scale}x filmstrip would be ${tooTall.h * frames} px tall (browser limit ${MAX_CANVAS} px). Reduce frames, frame width or scales.`);
     return;
   }
   exporting = true;
@@ -464,36 +562,53 @@ $("export").addEventListener("click", async () => {
   const r = views.top.renderer;
   const keep = value;
   const files = [];
+  const layers = exportLayers();
+  const combined = state.export.combined && hasMarks();
   try {
     for (const f of sizes) {
       r.setPixelRatio(1);
       r.setSize(f.w, f.h, false);
-      const strip = document.createElement("canvas");
-      strip.width = f.w;
-      strip.height = f.h * state.export.frames;
-      const ctx = strip.getContext("2d");
-      for (let i = 0; i < state.export.frames; i++) {
-        value = i / (state.export.frames - 1);
+      const strips = {};
+      for (const L of layers) strips[L.name] = canvasOf(f.w, f.h * L.frames);
+      if (combined) strips.combined = canvasOf(f.w, f.h * frames);
+      const frame = canvasOf(f.w, f.h);
+      const fctx = frame.getContext("2d");
+      if (strips.scale) paintMarks(strips.scale.getContext("2d"), 0, ["scale"]);
+      for (let i = 0; i < frames; i++) {
+        value = i / (frames - 1);
         applyValue();
         r.render(views.top.scene, topCam);
-        ctx.drawImage(r.domElement, 0, i * f.h);
+        strips.knob.getContext("2d").drawImage(r.domElement, 0, i * f.h);
+        if (strips.ring) {
+          paintMarks(fctx, value, ["ring"]);
+          strips.ring.getContext("2d").drawImage(frame, 0, i * f.h);
+        }
+        if (combined) {
+          const cctx = strips.combined.getContext("2d");
+          if (strips.scale) cctx.drawImage(strips.scale, 0, i * f.h);
+          if (strips.ring) cctx.drawImage(frame, 0, i * f.h);
+          cctx.drawImage(r.domElement, 0, i * f.h);
+        }
         if (i % 8 === 0) {
-          overlay.textContent = `Rendering ${f.scale}x … ${i + 1} / ${state.export.frames}`;
+          overlay.textContent = `Rendering ${f.scale}x … ${i + 1} / ${frames}`;
           await new Promise(requestAnimationFrame);
         }
       }
-      const blob = await new Promise(res => strip.toBlob(res, "image/png"));
-      files.push({ name: `${slug()}_${f.scale}x.png`, data: new Uint8Array(await blob.arrayBuffer()) });
+      for (const L of layers) files.push({ name: `${slug()}${L.suffix}_${f.scale}x.png`, data: await pngBytes(strips[L.name]) });
+      if (combined) files.push({ name: `${slug()}_combined_${f.scale}x.png`, data: await pngBytes(strips.combined) });
     }
+    const images = suffix => sizes.map(f => ({ file: `${slug()}${suffix}_${f.scale}x.png`, scale: f.scale }));
     const manifest = {
       generator: `TerrorForge ${VERSION} (web)`,
       name: state.name,
       type: state.type,
-      frames: state.export.frames,
+      frames,
       orientation: "vertical",
       angleRange: state.type === "knob" ? state.export.angleRange : null,
       travelMM: state.type === "slider" ? state.slider.travel : null,
-      images: sizes.map(f => ({ file: `${slug()}_${f.scale}x.png`, scale: f.scale, frameWidth: f.w, frameHeight: f.h })),
+      sizes: sizes.map(f => ({ scale: f.scale, frameWidth: f.w, frameHeight: f.h })),
+      layers: layers.map(L => ({ name: L.name, frames: L.frames, images: images(L.suffix) })),
+      combined: combined ? { frames, images: images("_combined") } : null,
     };
     const enc = new TextEncoder();
     files.push({ name: "manifest.json", data: enc.encode(JSON.stringify(manifest, null, 2)) });

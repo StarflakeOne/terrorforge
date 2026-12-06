@@ -146,6 +146,25 @@ class TF_PT_main(bpy.types.Panel):
             if c:
                 _fields(c, p, ("knob.indicator.style", "knob.indicator.width", "knob.indicator.start",
                                "knob.indicator.end"))
+            c = _section(lay, ui, "scale", "Scale", toggle="knob.scale.enabled")
+            if c:
+                style = p.knob__scale__style
+                _fields(c, p, ("knob.scale.style", "knob.scale.count"))
+                if style in ("dots", "ticks"):
+                    _fields(c, p, ("knob.scale.minor",))
+                _fields(c, p, ("knob.scale.gap", "knob.scale.size"))
+                if style in ("numbers", "ticks"):
+                    _fields(c, p, ("knob.scale.width",))
+                if style == "numbers":
+                    _fields(c, p, ("knob.scale.numberFrom", "knob.scale.numberTo"))
+                _fields(c, p, ("knob.scale.color",))
+            c = _section(lay, ui, "ring", "Value Ring", toggle="knob.ring.enabled")
+            if c:
+                _fields(c, p, ("knob.ring.style", "knob.ring.mode", "knob.ring.count", "knob.ring.gap",
+                               "knob.ring.size"))
+                if p.knob__ring__style in ("radial-bars", "square-leds"):
+                    _fields(c, p, ("knob.ring.width",))
+                _fields(c, p, ("knob.ring.onColor", "knob.ring.offColor", "knob.ring.offOpacity", "knob.ring.glow"))
         else:
             c = _section(lay, ui, "shape", "Shape")
             if c:
@@ -176,6 +195,8 @@ class TF_PT_main(bpy.types.Panel):
             if knob:
                 _fields(c, p, ("export.angleRange",))
             _fields(c, p, ("export.size", "export.margin", "export.shadow"))
+            if knob and (p.knob__scale__enabled or p.knob__ring__enabled):
+                _fields(c, p, ("export.combined",))
             row = c.row(heading="Scales", align=True)
             for i, s in enumerate(props.SCALES):
                 row.prop(p, "export_scales", index=i, text=f"{s}x", toggle=True)
@@ -199,6 +220,8 @@ class TF_UIState(bpy.types.PropertyGroup):
     insert: bpy.props.BoolProperty(default=True)
     top: bpy.props.BoolProperty(default=True)
     indicator: bpy.props.BoolProperty(default=True)
+    scale: bpy.props.BoolProperty(default=True)
+    ring: bpy.props.BoolProperty(default=True)
     materials: bpy.props.BoolProperty(default=False)
     lighting: bpy.props.BoolProperty(default=False)
     export: bpy.props.BoolProperty(default=False)

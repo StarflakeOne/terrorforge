@@ -5,6 +5,8 @@
 // blender/terrorforge/geometry.py is a line-by-line port of this file: any change
 // here must be made there too, so both tools produce identical meshes.
 
+import { marksRadius } from "./marks.js";
+
 const TAU = Math.PI * 2;
 const SIDE_ROWS = 28;
 const FILLET_ROWS = 10;
@@ -241,11 +243,12 @@ export function buildControl(preset) {
   return preset.type === "slider" ? buildSlider(preset.slider) : buildKnob(preset.knob);
 }
 
-// Frame extent (mm) of one filmstrip frame, including shadow margin
+// Frame extent (mm) of one filmstrip frame, including scale/ring marks and shadow margin
 export function frameExtent(preset, built) {
   const m = preset.export.margin;
   if (preset.type === "slider") return { w: built.width + 2 * m, h: built.length + preset.slider.travel + 2 * m };
-  return { w: built.width + 2 * m, h: built.width + 2 * m };
+  const d = 2 * Math.max(built.width / 2, marksRadius(preset)) + 2 * m;
+  return { w: d, h: d };
 }
 
 // Transform for a value 0..1: knob rotation (radians, about Z) or slider offset (mm, along Y)

@@ -7,7 +7,7 @@ import tempfile
 import bpy
 import numpy as np
 
-from . import VERSION, scene
+from . import VERSION, marks_raster, scene
 
 
 # ===== Image helpers =====
@@ -83,7 +83,21 @@ def render_filmstrip(context):
     folder = os.path.join(output_dir(props), slug(p["name"]))
     os.makedirs(folder, exist_ok=True)
     tmp = os.path.join(tempfile.gettempdir(), "terrorforge_frame.png")
-    strips = {s["scale"]: np.zeros((s["h"] * frames, s["w"], 4), np.float32) for s in sizes}
+    knob = p["type"] == "knob"
+    # layers in stacking order (bottom to top); every layer uses the same frame size
+    layers = []
+    if knob and p["knob"]["scale"]["enabled"]:
+        layers.append({"name": "scale", "frames": 1, "suffix": "_scale"})
+    if knob and p["knob"]["ring"]["enabled"]:
+        layers.append({"name": "ring", "frames": frames, "suffix": "_ring"})
+    layers.append({"name": "knob", "frames": frames, "suffix": ""})
+    combined = p["export"]["combined"] and scene.has_marks(p)
+    names = [L["name"] for L in layers] + (["combined"] if combined else [])
+    strips = {(n, s["scale"]): np.zeros((s["h"] * (1 if n == "scale" else frames), s["w"], 4), np.float32)
+              for n in names for s in sizes}
+    for s in sizes:
+        if ("scale", s["scale"]) in strips:
+            strips[("scale", s["scale"])][:] = scene.draw_marks(p, 0, s["w"], s["h"], ("scale",))
 
     wm = context.window_manager
     wm.progress_begin(0, frames)
@@ -103,12 +117,26 @@ def render_filmstrip(context):
             bpy.ops.render.render(write_still=True)
             frame = _load_png(tmp)
             for s in sizes:
-                strips[s["scale"]][i * s["h"]:(i + 1) * s["h"]] = resample(frame, s["h"], s["w"])
+                rows = slice(i * s["h"], (i + 1) * s["h"])
+                img = resample(frame, s["h"], s["w"])
+                strips[("knob", s["scale"])][rows] = img
+                below = strips.get(("scale", s["scale"]), np.zeros_like(img))
+                if ("ring", s["scale"]) in strips:
+                    ring = scene.draw_marks(p, i / (frames - 1), s["w"], s["h"], ("ring",))
+                    strips[("ring", s["scale"])][rows] = ring
+                    below = marks_raster.over(ring, below)
+                if combined:
+                    strips[("combined", s["scale"])][rows] = marks_raster.over(img, below)
             wm.progress_update(i + 1)
             print(f"TerrorForge: frame {i + 1}/{frames}")
         name = slug(p["name"])
-        for s in sizes:
-            _save_png(strips[s["scale"]], os.path.join(folder, f"{name}_{s['scale']}x.png"))
+        suffix = {L["name"]: L["suffix"] for L in layers}
+        suffix["combined"] = "_combined"
+        for (layer, sc_), arr in strips.items():
+            _save_png(arr, os.path.join(folder, f"{name}{suffix[layer]}_{sc_}x.png"))
+
+        def images(sfx):
+            return [{"file": f"{name}{sfx}_{s['scale']}x.png", "scale": s["scale"]} for s in sizes]
         manifest = {
             "generator": f"TerrorForge {VERSION} (Blender)",
             "name": p["name"],
@@ -117,8 +145,9 @@ def render_filmstrip(context):
             "orientation": "vertical",
             "angleRange": p["export"]["angleRange"] if p["type"] == "knob" else None,
             "travelMM": p["slider"]["travel"] if p["type"] == "slider" else None,
-            "images": [{"file": f"{name}_{s['scale']}x.png", "scale": s["scale"],
-                        "frameWidth": s["w"], "frameHeight": s["h"]} for s in sizes],
+            "sizes": [{"scale": s["scale"], "frameWidth": s["w"], "frameHeight": s["h"]} for s in sizes],
+            "layers": [{"name": L["name"], "frames": L["frames"], "images": images(L["suffix"])} for L in layers],
+            "combined": {"frames": frames, "images": images("_combined")} if combined else None,
         }
         with open(os.path.join(folder, "manifest.json"), "w", encoding="utf-8") as f:
             json.dump(manifest, f, indent=2)

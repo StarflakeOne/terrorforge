@@ -1,4 +1,4 @@
-"""Checks that blender/terrorforge/geometry.py and web/src/geometry.js build identical meshes.
+"""Checks that the Python ports (geometry.py, marks.py) match web/src/geometry.js and marks.js.
 
     python3 tools/check_geometry.py
 """
@@ -6,18 +6,39 @@ import json
 import pathlib
 import subprocess
 import sys
+import types
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "blender" / "terrorforge"))
-import geometry  # noqa: E402
+# load the add-on's pure-Python modules without running its __init__ (which needs Blender)
+_pkg = types.ModuleType("terrorforge")
+_pkg.__path__ = [str(ROOT / "blender" / "terrorforge")]
+sys.modules["terrorforge"] = _pkg
+from terrorforge import geometry, marks  # noqa: E402
 
 JS = """
-import { buildControl } from "./web/src/geometry.js";
+import { buildControl, frameExtent } from "./web/src/geometry.js";
+import { buildRing, buildScale } from "./web/src/marks.js";
 import { DEFAULTS, PRESETS } from "./web/src/presets.js";
 const merge = (a, b) => { const o = structuredClone(a); for (const [k, v] of Object.entries(b || {}))
   o[k] = v && typeof v === "object" && !Array.isArray(v) && o[k] ? merge(o[k], v) : v; return o; };
 const out = {};
-for (const p of PRESETS) { const s = merge(DEFAULTS, p); out[p.name] = buildControl(s); }
+const MODES = ["bipolar", "pointer", "unipolar"], STYLES = ["arc", "radial-bars", "round-leds", "square-leds"];
+const SCALES = ["dots", "numbers", "ticks", "triangles"];
+for (const p of PRESETS) {
+  const s = merge(DEFAULTS, p), b = buildControl(s);
+  const marks = [];
+  if (s.type === "knob") {
+    for (const mode of MODES) for (const style of STYLES) for (const v of [0, 0.31, 0.5, 0.77, 1]) {
+      const t = structuredClone(s); Object.assign(t.knob.ring, { enabled: true, mode, style });
+      marks.push(buildRing(t, v));
+    }
+    for (const style of SCALES) {
+      const t = structuredClone(s); Object.assign(t.knob.scale, { enabled: true, style, minor: 1, numberFrom: -5, numberTo: 5 });
+      marks.push(buildScale(t));
+    }
+  }
+  out[p.name] = { ...b, extent: frameExtent(s, b), marks };
+}
 console.log(JSON.stringify(out));
 """
 
@@ -27,6 +48,17 @@ def merge(a, b):
     for k, v in (b or {}).items():
         o[k] = merge(o[k], v) if isinstance(v, dict) and isinstance(o.get(k), dict) else v
     return o
+
+
+def close(a, b):
+    """Deep comparison with float tolerance."""
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(close(a[k], b[k]) for k in a)
+    if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
+        return len(a) == len(b) and all(close(x, y) for x, y in zip(a, b))
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)) and not isinstance(a, bool):
+        return abs(a - b) < 1e-9
+    return a == b
 
 
 def main():
@@ -47,6 +79,22 @@ def main():
             ok &= same
             print(f'{"OK  " if same else "FAIL"} {preset["name"]:<20} {pp["name"]:<10} {len(pp["positions"]) // 3} verts')
         ok &= len(py["parts"]) == len(ref["parts"])
+        ext = geometry.frame_extent(preset, py)
+        same = abs(ext[0] - ref["extent"]["w"]) < 1e-9 and abs(ext[1] - ref["extent"]["h"]) < 1e-9
+        pm = []
+        if preset["type"] == "knob":
+            for mode in ("bipolar", "pointer", "unipolar"):
+                for style in ("arc", "radial-bars", "round-leds", "square-leds"):
+                    for v in (0, 0.31, 0.5, 0.77, 1):
+                        t = merge(preset, {"knob": {"ring": {"enabled": True, "mode": mode, "style": style}}})
+                        pm.append(marks.build_ring(t, v))
+            for style in ("dots", "numbers", "ticks", "triangles"):
+                t = merge(preset, {"knob": {"scale": {"enabled": True, "style": style, "minor": 1,
+                                                      "numberFrom": -5, "numberTo": 5}}})
+                pm.append(marks.build_scale(t))
+        same &= close(pm, ref["marks"])
+        ok &= same
+        print(f'{"OK  " if same else "FAIL"} {preset["name"]:<20} extent + {sum(len(m) for m in pm)} mark primitives')
     sys.exit(0 if ok else 1)
 
 

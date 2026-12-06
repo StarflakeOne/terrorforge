@@ -1,0 +1,57 @@
+{
+  "format": "terrorforge-preset",
+  "version": 1,
+  "name": "LED Ring",
+  "type": "knob",
+  "knob": {
+    "baseDiameter": 15.0,
+    "topDiameter": 14.0,
+    "height": 12.0,
+    "fillet": 1.2,
+    "knurl": {
+      "count": 0,
+      "depth": 0.3,
+      "fade": 1.2
+    },
+    "indicator": {
+      "style": "line",
+      "width": 0.9,
+      "start": 0.35,
+      "end": 0.95
+    },
+    "ring": {
+      "enabled": true,
+      "style": "round-leds",
+      "mode": "unipolar",
+      "count": 15,
+      "gap": 1.4,
+      "size": 1.4,
+      "width": 0.5,
+      "onColor": [
+        1.0,
+        0.03,
+        0.02
+      ],
+      "offColor": [
+        0.3,
+        0.02,
+        0.02
+      ],
+      "offOpacity": 0.6,
+      "glow": 0.5
+    }
+  },
+  "materials": {
+    "body": {
+      "preset": "glossy-plastic",
+      "color": [
+        0.012,
+        0.012,
+        0.013
+      ],
+      "metallic": 0.0,
+      "roughness": 0.2,
+      "coat": 1.0
+    }
+  }
+}

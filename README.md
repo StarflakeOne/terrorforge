@@ -12,10 +12,12 @@ Design in the browser, save the preset, load it in Blender, and render.
 ## Features
 
 - **Knobs**: base/top diameter (taper), height, edge rounding, knurled ribs (count, depth, fade), skirt, top insert, indicator (dot, line, skirt line)
+- **Scale**: printed marks around a knob as dots, numbers, ticks (with minor marks) or triangles
+- **Value ring**: arc, radial bars, round LEDs or square LEDs that follow the value (bipolar, pointer or unipolar), with on/off colours and glow
 - **Sliders**: fader cap with width, length, height, edge rounding, squareness, taper and travel; concave, flat or ridged top; indicator line
 - **Materials**: per part (body, insert, skirt, indicator) with presets (anodized/brushed aluminium, chrome, plastics, rubber, paints) or custom colour, metallic, roughness and clear coat
 - **Lighting**: Dramatic, Soft and Studio setups, matched between both tools
-- **Export**: vertical filmstrips at 1x/2x/3x/4x, any frame count and rotation range, transparent background with optional shadow, plus `manifest.json` (frame sizes, frame count) and the preset used
+- **Export**: vertical filmstrips at 1x/2x/3x/4x, any frame count and rotation range, transparent background with optional shadow; scale and value ring as separate layers or merged into a combined strip; plus `manifest.json` and the preset used
 
 ## TerrorForge Web
 
@@ -35,11 +37,21 @@ Requires Blender 5.2 or later.
 4. **Build** creates the control, lights and cameras in the `TerrorForge` collection; every change rebuilds it live
 5. **Render Filmstrip** renders all frames with Cycles and writes the files to **Output Folder** (`//TerrorForge` next to the .blend, or `~/TerrorForge` for an unsaved file)
 
-The `TF_Camera_Preview` camera gives a perspective beauty shot; `TF_Camera_Filmstrip` is the top-down camera used for export.
+The `TF_Camera_Preview` camera gives a perspective beauty shot; `TF_Camera_Filmstrip` is the top-down camera used for export. Scale and value ring show in the viewport on the `TF_Marks` plane, which is never rendered: they are drawn as separate 2D layers on export.
 
 ## Using the filmstrips
 
-Each frame is stacked vertically. Frame 1 is value 0 (knob fully counter-clockwise, slider at the bottom); the last frame is value 1. Use `manifest.json` for frame width/height per scale.
+Each frame is stacked vertically. Frame 1 is value 0 (knob fully counter-clockwise, slider at the bottom); the last frame is value 1.
+
+All layers share the same frame size and are drawn on top of each other in this order:
+
+| Layer | File | Frames |
+|---|---|---|
+| Scale | `<name>_scale_<n>x.png` | 1 (static) |
+| Value ring | `<name>_ring_<n>x.png` | all |
+| Knob | `<name>_<n>x.png` | all |
+
+With **Combined strip** on, `<name>_combined_<n>x.png` holds all three merged. `manifest.json` lists the frame size per scale and the layers in stacking order.
 
 ## Development
 

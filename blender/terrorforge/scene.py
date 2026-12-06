@@ -2,7 +2,7 @@
 import bpy
 from mathutils import Vector
 
-from . import geometry, presets, props
+from . import geometry, marks, marks_raster, presets, props
 
 MM = 0.001
 COLLECTION = "TerrorForge"
@@ -10,6 +10,10 @@ RIG = "TF_Control"
 CAM_TOP = "TF_Camera_Filmstrip"
 CAM_PREVIEW = "TF_Camera_Preview"
 MAT_NAMES = {slot: f"TF_{slot.capitalize()}" for slot in props.MAT_SLOTS}
+MARKS = "TF_Marks"
+KEEP = {"TF_Panel", MARKS}  # helper meshes that are not part of the control
+MARKS_PREVIEW_PX = 512
+_extent = {"w": 0.0, "h": 0.0}  # frame extent (mm) of the last build
 
 
 # ===== Helpers =====
@@ -169,14 +173,16 @@ def rebuild(context):
         ob.parent = rig
         names.add(name)
     for ob in list(col.objects):
-        if ob.name.startswith("TF_") and ob.type == "MESH" and ob.name not in names and ob.name != "TF_Panel":
+        if ob.name.startswith("TF_") and ob.type == "MESH" and ob.name not in names and ob.name not in KEEP:
             me = ob.data
             bpy.data.objects.remove(ob)
             if me.users == 0:
                 bpy.data.meshes.remove(me)
 
     ext_w, ext_h = geometry.frame_extent(p, built)
+    _extent["w"], _extent["h"] = ext_w, ext_h
     size = max(ext_w, ext_h) * MM
+    _marks_plane(col)
     rig.empty_display_size = max(built["width"], built["length"]) * MM * 0.6
 
     # panel / shadow catcher
@@ -229,6 +235,82 @@ def apply_value(context):
     rot, y = geometry.value_transform(p, context.scene.terrorforge.value)
     rig.rotation_euler = (0, 0, rot)
     rig.location = (0, y * MM, 0)
+    update_marks_preview(p, context.scene.terrorforge.value)
+
+
+# ===== Marks preview (viewport only; marks are exported as separate 2D layers) =====
+def has_marks(p):
+    return p["type"] == "knob" and (p["knob"]["scale"]["enabled"] or p["knob"]["ring"]["enabled"])
+
+
+def draw_marks(p, value, w, h, layers=("scale", "ring")):
+    """Straight-alpha RGBA (rows top-down) of the marks for one frame of w x h pixels."""
+    buf = marks_raster.new_buffer(w, h)
+    s = w / _extent["w"]
+    if "scale" in layers:
+        marks_raster.draw_layer(buf, marks.build_scale(p), s, w / 2, h / 2)
+    if "ring" in layers:
+        marks_raster.draw_layer(buf, marks.build_ring(p, value), s, w / 2, h / 2, marks.glow_for(p))
+    return marks_raster.straight(buf)
+
+
+def _marks_plane(col):
+    me = bpy.data.meshes.get(MARKS)
+    if me is None:
+        me = bpy.data.meshes.new(MARKS)
+        me.from_pydata([(-0.5, -0.5, 0), (0.5, -0.5, 0), (0.5, 0.5, 0), (-0.5, 0.5, 0)], [], [(0, 1, 2, 3)])
+        uv = me.uv_layers.new()
+        for loop, co in zip(uv.data, ((0, 0), (1, 0), (1, 1), (0, 1))):
+            loop.uv = co
+    ob = _object(col, MARKS, me)
+    ob.hide_render = True
+    ob.location = (0, 0, 0.00002)
+    ob.scale = (_extent["w"] * MM, _extent["h"] * MM, 1)
+
+    img = bpy.data.images.get(MARKS)
+    if img is None or tuple(img.size) != (MARKS_PREVIEW_PX, MARKS_PREVIEW_PX):
+        if img:
+            bpy.data.images.remove(img)
+        img = bpy.data.images.new(MARKS, MARKS_PREVIEW_PX, MARKS_PREVIEW_PX, alpha=True)
+        img.alpha_mode = "STRAIGHT"
+    mat = bpy.data.materials.get(MARKS)
+    if mat is None:
+        mat = bpy.data.materials.new(MARKS)
+        mat.use_nodes = True
+        nt = mat.node_tree
+        nt.nodes.clear()
+        out = nt.nodes.new("ShaderNodeOutputMaterial")
+        mix = nt.nodes.new("ShaderNodeMixShader")
+        tr = nt.nodes.new("ShaderNodeBsdfTransparent")
+        em = nt.nodes.new("ShaderNodeEmission")
+        tex = nt.nodes.new("ShaderNodeTexImage")
+        tex.name = "Marks"
+        for i, n in enumerate((tex, em, tr, mix, out)):
+            n.location = (i * 220 - 600, 0)
+        nt.links.new(tex.outputs["Color"], em.inputs["Color"])
+        nt.links.new(tex.outputs["Alpha"], mix.inputs["Fac"])
+        nt.links.new(tr.outputs["BSDF"], mix.inputs[1])
+        nt.links.new(em.outputs["Emission"], mix.inputs[2])
+        nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
+        if hasattr(mat, "surface_render_method"):
+            mat.surface_render_method = "BLENDED"
+    mat.node_tree.nodes["Marks"].image = img
+    if not me.materials:
+        me.materials.append(mat)
+
+
+def update_marks_preview(p, value):
+    ob = bpy.data.objects.get(MARKS)
+    if ob is None or _extent["w"] <= 0:
+        return
+    show = has_marks(p)
+    ob.hide_viewport = not show
+    if not show:
+        return
+    img = bpy.data.images[MARKS]
+    px = draw_marks(p, value, MARKS_PREVIEW_PX, MARKS_PREVIEW_PX)
+    img.pixels.foreach_set(px[::-1].astype("float32").ravel())
+    img.update()
 
 
 def frame_sizes(p, built):

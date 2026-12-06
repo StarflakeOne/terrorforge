@@ -62,7 +62,9 @@ main { display: flex; height: calc(100% - var(--bar-h)); }
 /* ===== Filmstrip view ===== */
 #viewTopWrap { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; border-radius: 8px; border: 1px solid var(--line);
   background: repeating-conic-gradient(#2a2c31 0 25%, #222428 0 50%) 0 0 / 16px 16px; }
-#viewTop { display: block; }
+#viewTopWrap .stack { position: relative; }
+#viewTop { display: block; position: relative; }
+#viewTopMarks { position: absolute; left: 0; top: 0; }
 #filmstrip .row input[type=range] { flex: 1; }
 #info { color: var(--muted); font-size: 12px; min-height: 34px; }
 

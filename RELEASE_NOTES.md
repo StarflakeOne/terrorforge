@@ -1,5 +1,15 @@
 # Release Notes
 
+## 0.2.0
+
+- **Scale**: printed marks around knobs as dots, numbers, ticks (with minor marks) or triangles, with count, gap, size, line width, number range and colour
+- **Value ring**: arc, radial bars, round LEDs or square LEDs that follow the value in bipolar, pointer or unipolar mode, with on/off colours, off opacity and glow
+- Scale and value ring export as separate layers in the same frame size as the knob, or merged into a combined strip
+- Manifest lists frame sizes and layers in stacking order
+- Both tools show the marks live: in the web 3D view and filmstrip view, and on a viewport-only plane in Blender
+- New presets: LED Ring, Scale Ticks
+- Web preview now uses the same studio gradient lighting as Blender, so dark materials no longer look washed out from above
+
 ## 0.1.0
 
 First version.

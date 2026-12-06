@@ -33,6 +33,30 @@ FIELDS = [
     ("knob.indicator.width", "Width", "float", 0.1, 4),
     ("knob.indicator.start", "Start", "factor", 0, 1),
     ("knob.indicator.end", "End", "factor", 0, 1),
+    ("knob.scale.enabled", "Scale", "bool", 0, 0),
+    ("knob.scale.style", "Style", [("dots", "Dots", ""), ("numbers", "Numbers", ""), ("ticks", "Ticks", ""),
+                                   ("triangles", "Triangles", "")], 0, 0),
+    ("knob.scale.count", "Count", "int", 2, 41),
+    ("knob.scale.minor", "Minor Marks", "int", 0, 9),
+    ("knob.scale.gap", "Gap", "float", 0, 10),
+    ("knob.scale.size", "Size", "float", 0.3, 6),
+    ("knob.scale.width", "Line Width", "float", 0.05, 2),
+    ("knob.scale.numberFrom", "From", "factor", -1000, 1000),
+    ("knob.scale.numberTo", "To", "factor", -1000, 1000),
+    ("knob.scale.color", "Color", "color", 0, 0),
+    ("knob.ring.enabled", "Value Ring", "bool", 0, 0),
+    ("knob.ring.style", "Style", [("arc", "Arc", ""), ("radial-bars", "Radial Bars", ""),
+                                  ("round-leds", "Round LEDs", ""), ("square-leds", "Square LEDs", "")], 0, 0),
+    ("knob.ring.mode", "Mode", [("bipolar", "Bipolar", ""), ("pointer", "Pointer", ""), ("unipolar", "Unipolar", "")],
+     0, 0),
+    ("knob.ring.count", "Count", "int", 2, 64),
+    ("knob.ring.gap", "Gap", "float", 0, 10),
+    ("knob.ring.size", "Size", "float", 0.2, 6),
+    ("knob.ring.width", "Width", "float", 0.1, 4),
+    ("knob.ring.onColor", "On Color", "color", 0, 0),
+    ("knob.ring.offColor", "Off Color", "color", 0, 0),
+    ("knob.ring.offOpacity", "Off Opacity", "factor", 0, 1),
+    ("knob.ring.glow", "Glow", "factor", 0, 1),
     ("slider.width", "Width", "float", 4, 40),
     ("slider.length", "Length", "float", 4, 40),
     ("slider.height", "Height", "float", 2, 30),
@@ -51,6 +75,7 @@ FIELDS = [
     ("export.size", "Frame Width (1x)", "int", 16, 1024),
     ("export.margin", "Margin", "float", 0, 10),
     ("export.shadow", "Shadow", "bool", 0, 0),
+    ("export.combined", "Combined Strip", "bool", 0, 0),
 ]
 
 
@@ -132,6 +157,8 @@ def _make_group():
             ann[k] = EnumProperty(name=label, items=kind, update=_changed)
         elif kind == "bool":
             ann[k] = BoolProperty(name=label, update=_changed)
+        elif kind == "color":
+            ann[k] = FloatVectorProperty(name=label, subtype="COLOR", size=3, min=0, max=1, update=_changed)
         elif kind == "int":
             ann[k] = IntProperty(name=label, min=lo, max=hi, update=_changed)
         elif kind == "angle":
@@ -159,7 +186,11 @@ def to_preset(p):
     d["type"] = p.type
     for path, _label, kind, _lo, _hi in FIELDS:
         v = getattr(p, key(path))
-        _set(d, path, round(v, 4) if isinstance(v, float) else v)
+        if kind == "color":
+            v = [round(c, 4) for c in v]
+        elif isinstance(v, float):
+            v = round(v, 4)
+        _set(d, path, v)
     d["lighting"] = {"preset": p.lighting_preset, "panelColor": [round(c, 4) for c in p.lighting_panelColor]}
     d["export"]["scales"] = [s for s, on in zip(SCALES, p.export_scales) if on] or [1]
     for slot in MAT_SLOTS:

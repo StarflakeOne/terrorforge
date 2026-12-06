@@ -6,6 +6,8 @@ All units are millimetres, Z is up, and a control is built at value 0.5 orientat
 """
 import math
 
+from .marks import marks_radius
+
 TAU = math.pi * 2
 SIDE_ROWS = 28
 FILLET_ROWS = 10
@@ -264,11 +266,12 @@ def build_control(preset):
 
 
 def frame_extent(preset, built):
-    """Frame extent (mm) of one filmstrip frame, including shadow margin."""
+    """Frame extent (mm) of one filmstrip frame, including scale/ring marks and shadow margin."""
     m = preset["export"]["margin"]
     if preset["type"] == "slider":
         return built["width"] + 2 * m, built["length"] + preset["slider"]["travel"] + 2 * m
-    return built["width"] + 2 * m, built["width"] + 2 * m
+    d = 2 * max(built["width"] / 2, marks_radius(preset)) + 2 * m
+    return d, d
 
 
 def value_transform(preset, v):
