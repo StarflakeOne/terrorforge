@@ -164,6 +164,7 @@
       "rackScrewDiameter": 11.0
     },
     "grid": 5,
+    "controlShadows": true,
     "items": []
   },
   "materials": {

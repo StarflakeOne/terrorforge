@@ -30,6 +30,9 @@ Open `web/index.html` in a browser. No server or installation needed.
 - **Preset** picks a starting point; **Load…** and **Save…** read and write preset `.json` files
 - Drag in the 3D view to orbit; the **Filmstrip View** shows exactly what gets exported, and **Value** scrubs through the frames
 - For a faceplate the layout view takes the main area and the 3D view moves to the side panel: drag items to place them, tick items in the **Layout** list to align or distribute them
+- A selected control has a **Size** (%) and **Edit Control**, which opens its preset in the knob or slider editor; **Done** puts it back on the panel
+- **Control shadows** in **Layout** turns the controls' shadows on or off for the whole panel, without changing the light
+- Drag the edges of the side columns to resize them; double-click an edge to restore its width
 - **Export** downloads a zip with the filmstrips (or the faceplate image), `manifest.json` and the preset
 
 ## TerrorForge for Blender

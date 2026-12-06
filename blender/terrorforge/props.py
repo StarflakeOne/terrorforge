@@ -113,6 +113,7 @@ FIELDS = [
     ("faceplate.rack.rackScrews", "Rack Screws", "bool", 0, 0),
     ("faceplate.rack.rackScrewDiameter", "Screw Diameter", "float", 4, 20),
     ("faceplate.grid", "Snap Grid (px)", "int", 0, 100),
+    ("faceplate.controlShadows", "Control Shadows", "bool", 0, 0),
     ("faceplate.screws.enabled", "Screws", "bool", 0, 0),
     ("faceplate.screws.count", "Count", [("4", "4", ""), ("6", "6", ""), ("8", "8", "")], 0, 0),
     ("faceplate.screws.style", "Drive", [("cross", "Cross", ""), ("hex", "Hex", ""), ("pozidriv", "Pozidriv", ""),

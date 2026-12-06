@@ -369,15 +369,23 @@ def item_slug(name):
     return re.sub(r"[^a-z0-9]+", "-", (name or "item").lower()).strip("-") or "item"
 
 
+def item_size(it):
+    """Size factor of a placed control (its Size % in the layout)."""
+    return max(0.1, it.get("size", 100) / 100)
+
+
 def control_items(p):
-    """Control items of a faceplate, sorted by name, with their full preset and built geometry."""
+    """Control items of a faceplate, sorted by name, with their full preset and built geometry.
+    The panel's Control Shadows setting decides each control's shadow."""
     if p["type"] != "faceplate":
         return []
+    shadow = p["faceplate"].get("controlShadows", True)
     out = []
     for it in sorted(p["faceplate"].get("items", []), key=lambda i: i["name"].lower()):
         if it["kind"] != "control":
             continue
         ip = presets.merge(presets.DEFAULTS, presets.migrate(dict(it["preset"])))
+        ip["export"]["shadow"] = shadow
         out.append((it, ip, geometry.build_control(ip)))
     return out
 
@@ -410,6 +418,7 @@ def build_items(col, p):
         root.empty_display_size = 0.005
         root.location = ((it["x"] - fp["widthPx"] / 2) / ds * MM, (fp["heightPx"] / 2 - it["y"]) / ds * MM,
                          geometry.PLATE_T * MM)
+        root.scale = (item_size(it),) * 3
         spin = _object(col, tag + "_Spin", None)
         spin.empty_display_size = 0.003
         spin.parent = root
@@ -419,6 +428,8 @@ def build_items(col, p):
         for part in ib["parts"]:
             ob = _object(col, f"{tag}_{part['name'].capitalize()}", _mesh(part, names, f"{tag}_{part['name']}"))
             ob.parent = spin
+            if hasattr(ob, "visible_shadow"):
+                ob.visible_shadow = ip["export"]["shadow"]
 
 
 def set_items_visible(visible):
@@ -433,8 +444,8 @@ def panel_marks(p, w, h, mode):
     fp = geometry.faceplate_normalize(p["faceplate"])
     out = np.zeros((h, w, 4), np.float32)
     k = w / fp["widthPx"]
-    s = fp["detailScale"] * k  # pixels per mm
     for it, ip, ib in control_items(p):
+        s = fp["detailScale"] * k * item_size(it)  # pixels per mm of this control
         ew, eh = geometry.frame_extent(ip, ib)
         iw, ih = int(math.ceil(ew * s)) + 2, int(math.ceil(eh * s)) + 2
         cx, cy = it["x"] * k, it["y"] * k

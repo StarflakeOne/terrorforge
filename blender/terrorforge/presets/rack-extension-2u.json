@@ -289,7 +289,8 @@
             "shadow": true,
             "combined": false
           }
-        }
+        },
+        "size": 100
       },
       {
         "name": "Knob 2",
@@ -544,7 +545,8 @@
             "shadow": true,
             "combined": false
           }
-        }
+        },
+        "size": 100
       },
       {
         "name": "Knob 3",
@@ -799,7 +801,8 @@
             "shadow": true,
             "combined": false
           }
-        }
+        },
+        "size": 100
       },
       {
         "name": "Knob 4",
@@ -1054,7 +1057,8 @@
             "shadow": true,
             "combined": false
           }
-        }
+        },
+        "size": 100
       },
       {
         "name": "Level 1",
@@ -1309,7 +1313,8 @@
             "shadow": true,
             "combined": false
           }
-        }
+        },
+        "size": 100
       },
       {
         "name": "Level 2",
@@ -1564,7 +1569,8 @@
             "shadow": true,
             "combined": false
           }
-        }
+        },
+        "size": 100
       },
       {
         "name": "Level 3",
@@ -1819,7 +1825,8 @@
             "shadow": true,
             "combined": false
           }
-        }
+        },
+        "size": 100
       },
       {
         "name": "Level 4",
@@ -2074,7 +2081,8 @@
             "shadow": true,
             "combined": false
           }
-        }
+        },
+        "size": 100
       },
       {
         "name": "Fader 1",
@@ -2329,7 +2337,8 @@
             "shadow": true,
             "combined": false
           }
-        }
+        },
+        "size": 100
       },
       {
         "name": "Fader 2",
@@ -2584,7 +2593,8 @@
             "shadow": true,
             "combined": false
           }
-        }
+        },
+        "size": 100
       },
       {
         "name": "Screw 1",
@@ -2593,9 +2603,11 @@
         "y": 90,
         "mirror": "both",
         "value": 0.5,
-        "preset": null
+        "preset": null,
+        "size": 100
       }
-    ]
+    ],
+    "controlShadows": true
   },
   "materials": {
     "plate": {

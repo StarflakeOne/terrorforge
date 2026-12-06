@@ -1,5 +1,15 @@
 # Release Notes
 
+## 0.4.1
+
+- **Size per control**: a placed control can be scaled (25–400 %); its ring, scale, shadow and exported filmstrips follow
+- **Edit Control**: opens a placed control's preset in the knob or slider editor; **Done** writes it back to the panel, **Cancel** leaves it as it was
+- **Control shadows**: a panel setting that turns the controls' shadows off in the panel and in their filmstrips without changing the light; frames get smaller without the shadow
+- **Layout view**: only the selected and ticked items are outlined; clicking empty space clears the selection
+- **Layout view**: the red warning now only shows when the control or its marks reach outside the panel, not its shadow margin
+- **Web**: the side columns can be resized by dragging their edges (double-click restores the width), and the 3D view reframes the whole panel when its column changes size
+- **Blender**: Control Shadows and item sizes from TerrorForge Web layouts are used by **Render Panel**
+
 ## 0.4.0
 
 - **Rack formats**: faceplates can be Custom, Rack 19-inch (any image width, 1–12U) or Rack Extension (3770 px wide, 345 px per U, 1–9U); rack formats have rack ears with mounting slots and optional rack screws

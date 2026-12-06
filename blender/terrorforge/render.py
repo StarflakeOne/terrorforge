@@ -236,7 +236,7 @@ def render_panel(context):
         for it, ip, ib in scene.control_items(panel):
             ew, _eh = geometry.frame_extent(ip, ib)
             item = presets.merge(ip, {"name": it["name"], "export": {
-                "size": max(1, round(ew * fp["detailScale"])), "scales": panel["export"]["scales"], "combined": False}})
+                "size": max(1, round(ew * fp["detailScale"] * scene.item_size(it))), "scales": panel["export"]["scales"], "combined": False}})
             props_mod.from_preset(props, item, context)
             out = render_filmstrip(context, folder, include_static=False, write_meta=False)
             s0 = out["sizes"][0]

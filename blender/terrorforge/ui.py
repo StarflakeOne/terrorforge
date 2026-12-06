@@ -232,11 +232,13 @@ class TF_PT_main(bpy.types.Panel):
             c = _section(lay, ui, "layout", "Layout")
             if c:
                 items = sorted(json.loads(p.faceplate_items or "[]"), key=lambda i: i["name"].lower())
+                _fields(c, p, ("faceplate.controlShadows",))
                 if not items:
                     c.label(text="No items yet")
                 for it in items:
                     kind = "Screw" if it["kind"] == "screw" else it["preset"]["type"].capitalize()
-                    c.label(text=f'{it["name"]}  ·  {kind}  ·  {it["x"]}, {it["y"]} px',
+                    size = "" if it["kind"] == "screw" else f'  ·  {it.get("size", 100)} %'
+                    c.label(text=f'{it["name"]}  ·  {kind}  ·  {it["x"]}, {it["y"]} px{size}',
                             icon="DOT" if it["kind"] == "screw" else "MESH_CYLINDER")
                 c.label(text="Edit the layout in TerrorForge Web, then Load… here", icon="INFO")
         c = _section(lay, ui, "materials", "Materials")

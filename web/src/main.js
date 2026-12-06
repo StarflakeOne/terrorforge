@@ -246,7 +246,9 @@ function rebuild() {
 }
 
 // ===== Faceplate layout items =====
-const itemPreset = it => merge(DEFAULTS, it.preset);
+// Full preset of a placed control; the panel's Control shadows setting decides its shadow
+const itemPreset = (it, fp = state.faceplate) => merge(DEFAULTS, merge(it.preset, { export: { shadow: fp.controlShadows } }));
+const itemSize = it => Math.max(0.1, (it.size ?? 100) / 100);
 let itemCache = []; // [{item, preset, built, mats}] for the control items on the current faceplate
 
 function materialSet(preset) {
@@ -289,12 +291,14 @@ function rebuildItems() {
     for (const v of Object.values(views)) {
       const group = new THREE.Group();
       group.position.set(x, y, PLATE_T);
+      group.scale.setScalar(itemSize(it));
       const spin = new THREE.Group();
       spin.rotation.z = t.rot;
       spin.position.y = t.y;
       for (const g of geos) {
         const m = new THREE.Mesh(v === views.orbit ? g : g.clone(), list);
-        m.castShadow = m.receiveShadow = true;
+        m.castShadow = state.faceplate.controlShadows;
+        m.receiveShadow = true;
         spin.add(m);
       }
       group.add(spin);
@@ -333,10 +337,10 @@ function applyLighting() {
 
 // Keep the orbit view direction but move the camera when the subject size or view shape changes a lot
 let framedSize = 0, framedAspect = 0;
-function frameOrbit(size) {
+function frameOrbit(size, force = false) {
   controls.target.set(0, 0, built.height * 0.4);
   const aspect = orbitCam.aspect;
-  if (framedSize && Math.abs(size - framedSize) / framedSize < 0.25 && Math.abs(aspect - framedAspect) / framedAspect < 0.25) return;
+  if (!force && framedSize && Math.abs(size - framedSize) / framedSize < 0.25 && Math.abs(aspect - framedAspect) / framedAspect < 0.25) return;
   framedSize = size;
   framedAspect = aspect;
   // far enough for the subject to fit both the height and the width of the view
@@ -414,9 +418,10 @@ function paintPanel(printCtx, glowCtx, mode) {
   const { width: w, height: h } = printCtx.canvas;
   printCtx.clearRect(0, 0, w, h);
   if (glowCtx) glowCtx.clearRect(0, 0, w, h);
-  const fp = state.faceplate, k = w / fp.widthPx, s = fp.detailScale * k;
+  const fp = state.faceplate, k = w / fp.widthPx;
   for (const c of itemCache) {
     const cx = c.item.x * k, cy = c.item.y * k, p = c.preset;
+    const s = fp.detailScale * k * itemSize(c.item);
     drawLayer(printCtx, buildTrack(p), s, cx, cy, null);
     drawLayer(printCtx, buildScale(p), s, cx, cy, null);
     if (mode !== "preview") continue;
@@ -465,13 +470,15 @@ const overlayTop = document.getElementById("viewTopOverlay");
 let selected = null; // name of the selected layout item
 const checked = new Set(); // names ticked for align/distribute
 
-// Item outline in panel pixels at 1x: [x, y, w, h] for controls, [x, y, r] for screws
+// Item outline in panel pixels at 1x: the visible control and its marks (no shadow margin);
+// { x, y, w, h } for controls, { x, y, r } for screws
 function itemBounds(it) {
   const fp = state.faceplate;
   if (it.kind === "screw") return { x: it.x, y: it.y, r: (fp.screws.diameter * fp.detailScale) / 2 + 3 };
   const c = itemCache.find(c => c.item === it);
-  const ext = c ? frameExtent(c.preset, c.built) : { w: 10, h: 10 };
-  const w = ext.w * fp.detailScale, h = ext.h * fp.detailScale;
+  const ext = c ? frameExtent(merge(c.preset, { export: { shadow: false, margin: 0 } }), c.built) : { w: 10, h: 10 };
+  const k = fp.detailScale * itemSize(it);
+  const w = ext.w * k, h = ext.h * k;
   return { x: it.x - w / 2, y: it.y - h / 2, w, h };
 }
 
@@ -483,10 +490,12 @@ function drawOverlay() {
   ctx.lineWidth = Math.max(1, devicePixelRatio);
   for (const it of fp.items) {
     const sel = it.name === selected, b = itemBounds(it);
+    // only the selected and ticked items get an outline (plus anything reaching outside the panel)
     // red: the item's frame reaches outside the panel
     const out = it.kind === "screw" ? b.x - b.r < 0 || b.y - b.r < 0 || b.x + b.r > fp.widthPx || b.y + b.r > fp.heightPx
       : b.x < 0 || b.y < 0 || b.x + b.w > fp.widthPx || b.y + b.h > fp.heightPx;
-    ctx.strokeStyle = out ? "#ff3b3b" : sel ? "#ff7a1a" : checked.has(it.name) ? "rgba(255,170,90,.9)" : "rgba(255,255,255,.45)";
+    if (!sel && !checked.has(it.name) && !out) continue;
+    ctx.strokeStyle = out ? "#ff3b3b" : sel ? "#ff7a1a" : "rgba(255,170,90,.9)";
     ctx.setLineDash(sel ? [] : [4 * devicePixelRatio, 3 * devicePixelRatio]);
     ctx.beginPath();
     if (it.kind === "screw") ctx.arc(b.x * k, b.y * k, b.r * k, 0, Math.PI * 2);
@@ -519,6 +528,12 @@ overlayTop.addEventListener("pointerdown", e => {
     drag = { it, dx: px - it.x, dy: py - it.y };
     overlayTop.setPointerCapture(e.pointerId);
   }
+  buildSidebar();
+});
+// clicking the empty area around the panel also clears the selection
+document.getElementById("viewTopWrap").addEventListener("pointerdown", e => {
+  if (!PLATE(state) || e.target !== e.currentTarget || selected === null) return;
+  selected = null;
   buildSidebar();
 });
 overlayTop.addEventListener("pointermove", e => {
@@ -559,7 +574,10 @@ function resize() {
   views.orbit.renderer.setSize(c.clientWidth, c.clientHeight, false);
   orbitCam.aspect = c.clientWidth / c.clientHeight;
   orbitCam.updateProjectionMatrix();
-  if (built) applyLighting();
+  if (built) {
+    applyLighting();
+    if (framedSize) frameOrbit(framedSize);
+  }
   sizeTopView();
 }
 function sizeTopView() {
@@ -589,6 +607,52 @@ function loop() {
 
 // ===== UI =====
 const $ = id => document.getElementById(id);
+
+// The view areas also change size when the columns are dragged or the 3D view moves between them
+new ResizeObserver(() => resize()).observe($("viewport"));
+new ResizeObserver(() => resize()).observe($("filmstrip"));
+
+// ===== Column splitters =====
+// Drag the edge of the sidebar or the side panel; widths are remembered per browser
+const COLUMN_MIN = 240, VIEWPORT_MIN = 320;
+function setColumnWidth(panel, w) {
+  const other = panel === "sidebar" ? "filmstrip" : "sidebar";
+  const max = innerWidth - $(other).offsetWidth - VIEWPORT_MIN;
+  w = Math.round(Math.max(COLUMN_MIN, Math.min(max, w)));
+  document.documentElement.style.setProperty(`--${panel}-w`, w + "px");
+  return w;
+}
+for (const panel of ["sidebar", "filmstrip"]) {
+  try {
+    const w = Number(localStorage.getItem(`terrorforge.${panel}W`));
+    if (w) setColumnWidth(panel, w);
+  } catch {}
+}
+for (const split of document.querySelectorAll(".splitter")) {
+  const panel = split.dataset.panel;
+  split.addEventListener("pointerdown", e => {
+    e.preventDefault();
+    split.setPointerCapture(e.pointerId);
+    split.classList.add("active");
+    document.body.classList.add("resizing");
+    const x0 = e.clientX, w0 = $(panel).offsetWidth, dir = panel === "sidebar" ? 1 : -1;
+    let w = w0;
+    const move = ev => { w = setColumnWidth(panel, w0 + dir * (ev.clientX - x0)); };
+    const up = () => {
+      split.removeEventListener("pointermove", move);
+      split.classList.remove("active");
+      document.body.classList.remove("resizing");
+      try { localStorage.setItem(`terrorforge.${panel}W`, w); } catch {}
+    };
+    split.addEventListener("pointermove", move);
+    split.addEventListener("pointerup", up, { once: true });
+  });
+  // double-click restores the default width
+  split.addEventListener("dblclick", () => {
+    document.documentElement.style.removeProperty(`--${panel}-w`);
+    try { localStorage.removeItem(`terrorforge.${panel}W`); } catch {}
+  });
+}
 const sidebar = $("sidebar");
 const KNOB = p => p.type === "knob", SLIDER = p => p.type === "slider", PLATE = p => p.type === "faceplate";
 const CONTROL = p => p.type !== "faceplate";
@@ -829,6 +893,28 @@ function materialEditor(slot, title) {
   return box;
 }
 
+// ===== Editing a placed control =====
+// The panel is set aside while the item's preset is edited in the Knob/Slider editor; Done writes it back.
+let editing = null; // { panel, itemName }
+
+function editControl(it) {
+  editing = { panel: state, itemName: it.name };
+  state = merge(DEFAULTS, clone(it.preset));
+  buildSidebar();
+  changed();
+}
+
+function finishEdit(save) {
+  const panel = editing.panel;
+  const it = panel.faceplate.items.find(i => i.name === editing.itemName);
+  if (save && it && state.type !== "faceplate") it.preset = clone(state);
+  state = panel;
+  editing = null;
+  selected = it ? it.name : null;
+  buildSidebar();
+  changed();
+}
+
 // ===== Layout editor (faceplate) =====
 const CONTROL_PRESETS = PRESETS.filter(p => p.type !== "faceplate").sort((a, b) => a.name.localeCompare(b.name));
 const panelCentre = () => [snap(state.faceplate.widthPx / 2, state.faceplate.grid), snap(state.faceplate.heightPx / 2, state.faceplate.grid)];
@@ -866,6 +952,7 @@ function button(label, onClick, disabled = false) {
 function layoutEditor(el) {
   const fp = state.faceplate;
   el.append(fieldControl(["faceplate.grid", "Snap grid", 0, 100, 1, "px"]));
+  el.append(fieldControl(["faceplate.controlShadows", "Control shadows", "check"]));
 
   // add controls (built-in knob/slider presets or a preset file) and screws
   const actions = document.createElement("div");
@@ -947,7 +1034,12 @@ function layoutEditor(el) {
   box.append(row("X", numberControl(() => sel.x, v => { sel.x = Math.round(v); }, 0, fp.widthPx, 1), "px"));
   box.append(row("Y", numberControl(() => sel.y, v => { sel.y = Math.round(v); }, 0, fp.heightPx, 1), "px"));
   if (sel.kind === "control") {
+    box.append(row("Size", numberControl(() => sel.size ?? 100, v => { sel.size = Math.round(v); }, 25, 400, 1), "%"));
     box.append(row("Value", numberControl(() => sel.value, v => { sel.value = v; }, 0, 1, 0.01), ""));
+    const actions = document.createElement("div");
+    actions.className = "layout-actions";
+    actions.append(button("Edit Control", () => editControl(sel)));
+    box.append(actions);
   } else {
     box.append(row("Mirror", selectControl(() => sel.mirror, v => { sel.mirror = v; },
       [["both", "Both"], ["horizontal", "Horizontal"], ["none", "None"], ["vertical", "Vertical"]])));
@@ -965,14 +1057,23 @@ function buildSidebar() {
   head.append(row("Name", name));
   const seg = document.createElement("div");
   seg.className = "seg";
-  for (const [t, l] of [["faceplate", "Faceplate"], ["knob", "Knob"], ["slider", "Slider"]]) {
+  if (editing) {
+    const note = document.createElement("div");
+    note.className = "edit-note";
+    note.textContent = `Editing ${editing.itemName} on ${editing.panel.name}`;
+    const bar = document.createElement("div");
+    bar.className = "layout-actions";
+    bar.append(button("Cancel", () => finishEdit(false)), button("Done", () => finishEdit(true)));
+    head.append(note, bar);
+  }
+  for (const [t, l] of editing ? [] : [["faceplate", "Faceplate"], ["knob", "Knob"], ["slider", "Slider"]]) {
     const b = document.createElement("button");
     b.textContent = l;
     b.className = state.type === t ? "on" : "";
     b.addEventListener("click", () => { state.type = t; buildSidebar(); changed(); });
     seg.append(b);
   }
-  head.append(seg);
+  if (!editing) head.append(seg);
   sidebar.append(head);
 
   for (const sec of SECTIONS) {
@@ -1013,6 +1114,7 @@ const presetSel = $("preset");
 for (const p of [...PRESETS].sort((a, b) => a.name.localeCompare(b.name))) presetSel.add(new Option(p.name, p.name));
 presetSel.value = state.name;
 presetSel.addEventListener("change", () => {
+  editing = null;
   state = merge(DEFAULTS, PRESETS.find(p => p.name === presetSel.value));
   buildSidebar();
 });
@@ -1035,6 +1137,7 @@ $("file").addEventListener("change", async e => {
   try {
     const data = JSON.parse(await f.text());
     if (data.format !== "terrorforge-preset") throw new Error("Not a TerrorForge preset");
+    editing = null;
     state = merge(DEFAULTS, migrate(data));
     buildSidebar();
   } catch (err) {
@@ -1174,9 +1277,10 @@ async function exportPanel() {
   try {
     for (const it of sortedItems(fp.items)) {
       if (it.kind !== "control") continue;
-      const preset = itemPreset(it);
+      const preset = itemPreset(it, fp);
       const ext = frameExtent(preset, buildControl(preset));
-      state = merge(preset, { name: it.name, export: { size: Math.max(1, Math.round(ext.w * fp.detailScale)), scales: panel.export.scales, combined: false } });
+      const size = Math.max(1, Math.round(ext.w * fp.detailScale * itemSize(it)));
+      state = merge(preset, { name: it.name, export: { size, scales: panel.export.scales, combined: false } });
       rebuild();
       const out = await renderControlLayers({ includeStatic: false });
       files.push(...out.files);
