@@ -1,5 +1,15 @@
 # Release Notes
 
+## 0.5.0
+
+- **Switches**: a new control type for slide switches: 2–5 positions, vertical or horizontal, a ribbed cap and its travel; the filmstrip has one frame per position, each with its own shadow; an optional slot (width, length, colour) exported as its own layer
+- **Levers**: a new control type for bender levers: an arm standing on a drum, swinging left and right about an axis under the plate and leaning the way it is pushed (arm width, thickness and length, drum radius, length and rise, swing angle); only the drum's part above the plate is drawn; an optional slot
+- **SH-101 presets**: SH-101 Bender, SH-101 Knob, SH-101 Slider Green, SH-101 Slider Orange, SH-101 Switch, SH-101 Switch 2-Way and SH-101 Switch Horizontal
+- Switches and levers can be placed on a faceplate layout and edited with **Edit Control**, in the web app and in **Render Panel** in Blender
+- The type buttons (Faceplate, Knob, Lever, Slider, Switch) fit the sidebar
+- LICENSE (GPL-3.0) added; README credits StarflakeOne
+- Leftover test images removed from the repository
+
 ## 0.4.1
 
 - **Size per control**: a placed control can be scaled (25–400 %); its ring, scale, shadow and exported filmstrips follow

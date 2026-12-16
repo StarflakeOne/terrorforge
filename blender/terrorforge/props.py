@@ -95,6 +95,31 @@ FIELDS = [
     ("slider.light.offColor", "Off Color", "color", 0, 0),
     ("slider.light.offOpacity", "Off Opacity", "factor", 0, 1),
     ("slider.light.glow", "Glow", "factor", 0, 1),
+    ("switch.orientation", "Orientation", [("horizontal", "Horizontal", ""), ("vertical", "Vertical", "")], 0, 0),
+    ("switch.positions", "Positions", [("2", "2", ""), ("3", "3", ""), ("4", "4", ""), ("5", "5", "")], 0, 0),
+    ("switch.travel", "Travel", "float", 1, 60),
+    ("switch.width", "Width", "float", 1, 30),
+    ("switch.length", "Length", "float", 1, 30),
+    ("switch.height", "Height", "float", 1, 20),
+    ("switch.fillet", "Edge Rounding", "float", 0.05, 3),
+    ("switch.ribs", "Ribs", "int", 0, 20),
+    ("switch.ribHeight", "Rib Height", "float", 0, 2),
+    ("switch.slot.enabled", "Slot", "bool", 0, 0),
+    ("switch.slot.width", "Width", "float", 1, 40),
+    ("switch.slot.length", "Length", "float", 1, 80),
+    ("switch.slot.color", "Color", "color", 0, 0),
+    ("lever.armWidth", "Arm Width", "float", 1, 30),
+    ("lever.armThickness", "Arm Thickness", "float", 1, 30),
+    ("lever.armLength", "Arm Length", "float", 1, 60),
+    ("lever.fillet", "Edge Rounding", "float", 0.05, 5),
+    ("lever.drumRadius", "Drum Radius", "float", 1, 60),
+    ("lever.drumLength", "Drum Length", "float", 1, 60),
+    ("lever.drumRise", "Drum Rise", "float", 0, 20),
+    ("lever.angleRange", "Swing", "angle", 5, 120),
+    ("lever.slot.enabled", "Slot", "bool", 0, 0),
+    ("lever.slot.width", "Width", "float", 1, 60),
+    ("lever.slot.length", "Length", "float", 1, 120),
+    ("lever.slot.color", "Color", "color", 0, 0),
     ("faceplate.format", "Format", [("custom", "Custom", ""), ("rack-19", "Rack 19-inch", ""),
                                     ("rack-extension", "Rack Extension", "")], 0, 0),
     ("faceplate.units", "Rack Units", "int", 1, 12),
@@ -135,7 +160,7 @@ FIELDS = [
 ]
 
 
-INT_ENUMS = {"faceplate.screws.count"}  # enums whose preset value is a number
+INT_ENUMS = {"faceplate.screws.count", "switch.positions"}  # enums whose preset value is a number
 
 
 def key(path):
@@ -201,7 +226,8 @@ def _make_group():
     ann = {
         "name": StringProperty(name="Name", default="Untitled"),
         "type": EnumProperty(name="Type", items=[("faceplate", "Faceplate", ""), ("knob", "Knob", ""),
-                                                 ("slider", "Slider", "")], update=_changed),
+                                                 ("lever", "Lever", ""), ("slider", "Slider", ""),
+                                                 ("switch", "Switch", "")], update=_changed),
         "preset": EnumProperty(name="Preset", items=_preset_items),
         "value": FloatProperty(name="Value", min=0, max=1, default=0.5, subtype="FACTOR", update=_value_changed),
         "lighting_preset": EnumProperty(name="Lighting", items=_lighting_items(), update=_changed),

@@ -132,6 +132,47 @@
       "glow": 0.5
     }
   },
+  "switch": {
+    "orientation": "vertical",
+    "positions": 3,
+    "travel": 8.0,
+    "width": 5.0,
+    "length": 6.5,
+    "height": 4.5,
+    "fillet": 0.6,
+    "ribs": 7,
+    "ribHeight": 0.35,
+    "slot": {
+      "enabled": true,
+      "width": 7.0,
+      "length": 16.0,
+      "color": [
+        0.008,
+        0.008,
+        0.009
+      ]
+    }
+  },
+  "lever": {
+    "drumRadius": 9.0,
+    "drumLength": 10.0,
+    "drumRise": 2.5,
+    "armWidth": 5.0,
+    "armThickness": 6.0,
+    "armLength": 9.0,
+    "fillet": 0.8,
+    "angleRange": 50,
+    "slot": {
+      "enabled": true,
+      "width": 12.0,
+      "length": 26.0,
+      "color": [
+        0.008,
+        0.008,
+        0.009
+      ]
+    }
+  },
   "faceplate": {
     "format": "custom",
     "units": 1,

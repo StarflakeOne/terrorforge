@@ -11,6 +11,7 @@ from . import geometry, marks, marks_raster, presets, props
 MM = 0.001
 COLLECTION = "TerrorForge"
 RIG = "TF_Control"
+RIG_FIXED = "TF_Control_Fixed"  # parts that take the control's offset but not its turn or tilt (the lever's drum)
 CAM_TOP = "TF_Camera_Filmstrip"
 CAM_PREVIEW = "TF_Camera_Preview"
 MESH_MATS = props.MAT_SLOTS + ("wood", "screw", "recess")  # material order on every mesh
@@ -278,13 +279,15 @@ def rebuild(context):
 
     rig = _object(col, RIG, None)
     rig.empty_display_type = "CIRCLE"
+    rig_fixed = _object(col, RIG_FIXED, None)
+    rig_fixed.empty_display_size = 0.001
 
     built = geometry.build_control(p)
     names = set()
     for part in built["parts"]:
         name = f"TF_{part['name'].capitalize()}"
         ob = _object(col, name, _mesh(part))
-        ob.parent = rig
+        ob.parent = rig_fixed if part.get("fixed") else rig
         names.add(name)
     for ob in list(col.objects):
         if ob.name.startswith("TF_") and ob.type == "MESH" and ob.name not in names and ob.name not in KEEP:
@@ -351,14 +354,19 @@ def rebuild(context):
     return p, built
 
 
+def place(ob, fixed, t):
+    """Place a control's empties for its value: knob turn, slider / switch offset, lever lift and tilt
+    (the fixed empty takes the offset and lift only)."""
+    ob.rotation_euler = (0, t["tilt"], t["rot"])
+    ob.location = fixed.location = (t["x"] * MM, t["y"] * MM, t["z"] * MM)
+
+
 def apply_value(context):
     rig = bpy.data.objects.get(RIG)
     if rig is None:
         return
     p = current_preset(context)
-    rot, y = geometry.value_transform(p, context.scene.terrorforge.value)
-    rig.rotation_euler = (0, 0, rot)
-    rig.location = (0, y * MM, 0)
+    place(rig, bpy.data.objects[RIG_FIXED], geometry.value_transform(p, context.scene.terrorforge.value))
     update_marks_preview(p, context.scene.terrorforge.value)
     if p["type"] == "faceplate":
         update_panel_planes(p, PANEL_PREVIEW_PX)
@@ -422,12 +430,13 @@ def build_items(col, p):
         spin = _object(col, tag + "_Spin", None)
         spin.empty_display_size = 0.003
         spin.parent = root
-        rot, y = geometry.value_transform(ip, it["value"])
-        spin.rotation_euler = (0, 0, rot)
-        spin.location = (0, y * MM, 0)
+        fixed = _object(col, tag + "_Fixed", None)
+        fixed.empty_display_size = 0.001
+        fixed.parent = root
+        place(spin, fixed, geometry.value_transform(ip, it["value"]))
         for part in ib["parts"]:
             ob = _object(col, f"{tag}_{part['name'].capitalize()}", _mesh(part, names, f"{tag}_{part['name']}"))
-            ob.parent = spin
+            ob.parent = fixed if part.get("fixed") else spin
             if hasattr(ob, "visible_shadow"):
                 ob.visible_shadow = ip["export"]["shadow"]
 
@@ -547,6 +556,8 @@ def has_marks(p):
     if p["type"] == "slider":
         sl = p["slider"]
         return sl["track"]["enabled"] or sl["scale"]["enabled"] or sl["light"]["enabled"]
+    if p["type"] in ("switch", "lever"):
+        return p[p["type"]]["slot"]["enabled"]
     return False
 
 

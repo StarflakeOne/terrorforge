@@ -72,7 +72,7 @@ def export_layers(p):
     "marks" names the marks layer drawn by scene.draw_marks(); the control layer is the 3D render."""
     if p["type"] == "faceplate":
         return [{"name": "faceplate", "frames": 1, "suffix": "", "marks": None}]
-    frames = p["export"]["frames"]
+    frames = geometry.frame_count(p)
     out = []
 
     def add(on, name, n, suffix, marks):
@@ -81,6 +81,8 @@ def export_layers(p):
     if p["type"] == "knob":
         add(p["knob"]["scale"]["enabled"], "scale", 1, "_scale", "scale")
         add(p["knob"]["ring"]["enabled"], "ring", frames, "_ring", "ring")
+    elif p["type"] in ("switch", "lever"):
+        add(p[p["type"]]["slot"]["enabled"], "slot", 1, "_slot", "track")
     else:
         sl = p["slider"]
         add(sl["track"]["enabled"], "track", 1, "_track", "track")
@@ -205,8 +207,12 @@ def render_filmstrip(context, folder=None, include_static=True, write_meta=True)
             "type": p["type"],
             "frames": frames,
             "orientation": "vertical",
-            "angleRange": p["export"]["angleRange"] if p["type"] == "knob" else None,
-            "travelMM": p["slider"]["travel"] if p["type"] == "slider" else None,
+            "angleRange": (p["export"]["angleRange"] if p["type"] == "knob"
+                           else p["lever"]["angleRange"] if p["type"] == "lever" else None),
+            "travelMM": p[p["type"]]["travel"] if p["type"] in ("slider", "switch") else None,
+            "positions": frames if p["type"] == "switch" else None,
+            "travelAxis": ("x" if p["type"] == "switch" and p["switch"]["orientation"] == "horizontal"
+                           else "y" if p["type"] in ("slider", "switch") else None),
             "sizes": [{"scale": s["scale"], "frameWidth": s["w"], "frameHeight": s["h"]} for s in sizes],
             "layers": [{"name": L["name"], "frames": L["frames"], "images": with_scale(L["images"])}
                        for L in result["layers"]],

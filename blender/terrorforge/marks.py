@@ -1,4 +1,4 @@
-"""TerrorForge marks: printed scales, value rings (knobs), and track + value light (sliders).
+"""TerrorForge marks: printed scales, value rings (knobs), track + value light (sliders), slots (switches, levers).
 
 Line-by-line port of web/src/marks.js: builds flat 2D primitives in millimetres
 (origin = knob centre, Y up). marks_raster.py draws them. Change both files together.
@@ -92,6 +92,9 @@ def marks_extent(preset):
         if k["scale"]["enabled"]:
             out = max(out, r["scaleOuter"])
         return [out, out]
+    if preset["type"] in ("switch", "lever"):
+        slot = build_track(preset)
+        return [slot[0]["w"] / 2, slot[0]["h"] / 2] if slot else [0, 0]
     if preset["type"] != "slider":
         return [0, 0]
     sl = preset["slider"]
@@ -212,7 +215,24 @@ def lit_range(mode, v):
 
 
 # ===== Slider track + value light =====
+def slot_box(preset):
+    """Slot of a switch or lever: width across its travel, length along it (a switch's travel is along Y when
+    vertical, a horizontal switch's and the lever's along X)."""
+    s = preset[preset["type"]]["slot"]
+    along_x = preset["type"] == "lever" or preset["switch"]["orientation"] == "horizontal"
+    w, h = (s["length"], s["width"]) if along_x else (s["width"], s["length"])
+    rim = [min(1, c + 0.06) for c in s["color"]]
+    r = min(w, h) * 0.15
+    return [
+        {"kind": "box", "x": 0, "y": 0, "w": w + 2 * TRACK_RIM, "h": h + 2 * TRACK_RIM, "angle": 0, "radius": r + TRACK_RIM,
+         "color": rim, "alpha": 1, "lit": False},
+        {"kind": "box", "x": 0, "y": 0, "w": w, "h": h, "angle": 0, "radius": r, "color": s["color"], "alpha": 1, "lit": False},
+    ]
+
+
 def build_track(preset):
+    if preset["type"] in ("switch", "lever"):
+        return slot_box(preset) if preset[preset["type"]]["slot"]["enabled"] else []
     if preset["type"] != "slider" or not preset["slider"]["track"]["enabled"]:
         return []
     t = preset["slider"]["track"]

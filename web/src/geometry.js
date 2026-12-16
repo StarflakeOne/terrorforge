@@ -1,6 +1,6 @@
 // TerrorForge geometry.
 //
-// Builds knob and slider meshes from a preset. All units are millimetres, Z is up,
+// Builds knob, slider, switch, lever and faceplate meshes from a preset. All units are millimetres, Z is up,
 // and a control is built at value 0.5 orientation (knob indicator pointing +Y).
 // blender/terrorforge/geometry.py is a line-by-line port of this file: any change
 // here must be made there too, so both tools produce identical meshes.
@@ -260,6 +260,77 @@ function buildSlider(sl) {
   return { parts: [body, extra].filter(p => p.positions.length), width: sl.width, length: sl.length, height: H };
 }
 
+// ===== Switch =====
+// A slide switch's cap: a rounded block with ribs across its travel, built at its middle position.
+// Vertical switches travel along Y, horizontal ones along X.
+// A ridge across the switch's top at u along its travel: base t wide, hgt high, from -across to +across
+function addRib(part, mat, u, t, hgt, z, across, vertical) {
+  // built with the travel along Y; a horizontal switch's swaps X and Y (a mirror, so its faces turn round)
+  const P = (q, w, h) => (vertical ? addVert(part, q, w, h) : addVert(part, w, q, h));
+  const tri = (i, j, k) => (vertical ? addTri(part, mat, i, j, k) : addTri(part, mat, i, k, j));
+  const pts = s => [P(s, u - t / 2, z), P(s, u, z + hgt), P(s, u + t / 2, z)];
+  // each face its own vertices, so the ridge stays sharp
+  let [A, B] = pts(-across), [A2, B2] = pts(across);
+  tri(A, A2, B); tri(A2, B2, B);              // the side towards -travel
+  let [, D, C] = pts(-across), [, D2, C2] = pts(across);
+  tri(D, D2, C); tri(D2, C2, C);              // the side towards +travel
+  [A, B, C] = pts(-across); [A2, B2, C2] = pts(across);
+  tri(A, B, C); tri(A2, C2, B2);              // the ends
+}
+
+function buildSwitch(sw) {
+  const body = newPart("body");
+  const H = sw.height, f = clamp(sw.fillet, 0.05, Math.min(sw.width, sw.length, H) * 0.45);
+  const vertical = sw.orientation !== "horizontal";
+  const a = (vertical ? sw.width : sw.length) / 2, b = (vertical ? sw.length : sw.width) / 2;
+  addRoundedBox(body, "body", 0, 0, a, b, f, 0, H, f);
+  const n = Math.max(0, Math.round(sw.ribs));
+  if (n > 0) {
+    // ribs spread over the flat top, across the travel: ridges with sloped sides, so the light catches one
+    // side and not the other and they read from straight above
+    const along = (vertical ? b : a) - f, across = (vertical ? a : b) - f;
+    const spacing = (2 * along) / n, t = spacing * 0.9, hgt = Math.max(sw.ribHeight, 0.01);
+    for (let i = 0; i < n; i++) addRib(body, "body", (i - (n - 1) / 2) * spacing, t, hgt, H - 0.01, across, vertical);
+  }
+  return { parts: [body], width: 2 * a, length: 2 * b, height: H + Math.max(sw.ribHeight, 0) };
+}
+
+// ===== Lever =====
+// A bender lever: an arm standing on a drum that turns about an axis along Y, under the plate.
+// Built round its pivot (the drum's axis at the origin); valueTransform lifts it so the drum's top
+// stands drumRise above the plate, and tilts the arm about the axis. The drum is only the part above the
+// plate and does not turn (a round drum looks the same turned): a part marked fixed takes the lift, not the tilt.
+function addDrum(part, mat, r, zCut, y0, y1, segs) {
+  const t0 = Math.asin(clamp(zCut / r, -1, 1)), t1 = Math.PI - t0;
+  const arc = [...Array(segs + 1).keys()].map(i => { const t = t0 + ((t1 - t0) * i) / segs; return [r * Math.cos(t), r * Math.sin(t)]; });
+  const row = y => arc.map(([x, z]) => addVert(part, x, y, z));
+  const A = row(y0), B = row(y1);
+  for (let i = 0; i < segs; i++) {
+    addTri(part, mat, A[i], B[i], B[i + 1]); addTri(part, mat, A[i], B[i + 1], A[i + 1]);
+  }
+  // end caps: the circular segment above the cut, fanned from the middle of its chord
+  for (const [y, front] of [[y0, true], [y1, false]]) {
+    const ids = row(y), c = addVert(part, 0, y, zCut);
+    for (let i = 0; i < segs; i++) {
+      if (front) addTri(part, mat, ids[i], ids[i + 1], c); else addTri(part, mat, ids[i + 1], ids[i], c);
+    }
+  }
+}
+
+function buildLever(lv) {
+  const body = newPart("body"), drum = newPart("insert");
+  drum.fixed = true;
+  const R = Math.max(lv.drumRadius, 1), rise = clamp(lv.drumRise, 0, R);
+  addDrum(drum, "insert", R, R - rise, -lv.drumLength / 2, lv.drumLength / 2, 96);
+  const f = clamp(lv.fillet, 0.05, Math.min(lv.armWidth, lv.armThickness) * 0.45);
+  addRoundedBox(body, "body", 0, 0, lv.armWidth / 2, lv.armThickness / 2, f, R - 0.5, R + lv.armLength, f);
+  const reach = R + lv.armLength, half = (lv.angleRange * Math.PI) / 360;
+  const swing = 2 * reach * Math.sin(half) + lv.armWidth;
+  const chord = 2 * Math.sqrt(Math.max(0, R * R - (R - rise) ** 2));
+  return { parts: [drum, body], width: Math.max(swing, chord), length: Math.max(lv.drumLength, lv.armThickness),
+    height: rise + lv.armLength };
+}
+
 // ===== Faceplate =====
 export const PLATE_T = 2.0;
 
@@ -444,7 +515,15 @@ function buildFaceplate(fpIn) {
 // ===== Public =====
 export function buildControl(preset) {
   if (preset.type === "faceplate") return buildFaceplate(preset.faceplate);
+  if (preset.type === "switch") return buildSwitch(preset.switch);
+  if (preset.type === "lever") return buildLever(preset.lever);
   return preset.type === "slider" ? buildSlider(preset.slider) : buildKnob(preset.knob);
+}
+
+// Frames in a filmstrip: one per position for a switch, otherwise the export setting
+export function frameCount(preset) {
+  if (preset.type === "switch") return clamp(Math.round(preset.switch.positions), 2, 5);
+  return preset.export.frames;
 }
 
 // How far the key light throws the control's shadow (mm), so the frame margin can hold it
@@ -462,14 +541,33 @@ export function frameExtent(preset, built) {
   if (preset.type === "slider") {
     return { w: 2 * Math.max(built.width / 2, mx) + 2 * m, h: Math.max(built.length + preset.slider.travel, 2 * my) + 2 * m };
   }
+  if (preset.type === "switch") {
+    const vertical = preset.switch.orientation !== "horizontal", tr = preset.switch.travel;
+    const w = Math.max(built.width + (vertical ? 0 : tr), 2 * mx), h = Math.max(built.length + (vertical ? tr : 0), 2 * my);
+    return { w: w + 2 * m, h: h + 2 * m };
+  }
+  if (preset.type === "lever") return { w: Math.max(built.width, 2 * mx) + 2 * m, h: Math.max(built.length, 2 * my) + 2 * m };
   const d = 2 * Math.max(built.width / 2, mx) + 2 * m;
   return { w: d, h: d };
 }
 
-// Transform for a value 0..1: knob rotation (radians, about Z) or slider offset (mm, along Y)
+// Transform for a value 0..1: rot (radians, about Z: knobs), x / y (mm: sliders, switches), z (mm: the lever's
+// pivot under the plate) and tilt (radians, about the Y axis through the pivot: the lever, value 0 leaning left).
+// Parts marked fixed take x, y and z only.
 export function valueTransform(preset, v) {
-  if (preset.type === "faceplate") return { rot: 0, y: 0 };
-  if (preset.type === "slider") return { rot: 0, y: (v - 0.5) * preset.slider.travel };
+  const t = { rot: 0, x: 0, y: 0, z: 0, tilt: 0 };
+  if (preset.type === "faceplate") return t;
+  if (preset.type === "slider") return { ...t, y: (v - 0.5) * preset.slider.travel };
+  if (preset.type === "switch") {
+    const n = frameCount(preset), u = Math.round(clamp(v, 0, 1) * (n - 1)) / (n - 1);
+    const off = (u - 0.5) * preset.switch.travel;
+    return preset.switch.orientation === "horizontal" ? { ...t, x: off } : { ...t, y: off };
+  }
+  if (preset.type === "lever") {
+    const lv = preset.lever;
+    const R = Math.max(lv.drumRadius, 1);
+    return { ...t, z: clamp(lv.drumRise, 0, R) - R, tilt: (v - 0.5) * (lv.angleRange * Math.PI) / 180 };
+  }
   const range = preset.export.angleRange * Math.PI / 180;
-  return { rot: range / 2 - range * v, y: 0 };
+  return { ...t, rot: range / 2 - range * v };
 }

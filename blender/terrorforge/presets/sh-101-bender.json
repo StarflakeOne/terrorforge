@@ -1,0 +1,13 @@
+{
+  "format": "terrorforge-preset", "version": 1, "name": "SH-101 Bender", "type": "lever",
+  "lever": {
+    "drumRadius": 10.0, "drumLength": 13.0, "drumRise": 3.0,
+    "armWidth": 5.0, "armThickness": 8.0, "armLength": 10.0, "fillet": 0.9, "angleRange": 50,
+    "slot": { "enabled": true, "width": 15.0, "length": 32.0, "color": [0.008, 0.008, 0.009] }
+  },
+  "export": { "frames": 49 },
+  "materials": {
+    "body": { "preset": "black-plastic", "color": [0.012, 0.012, 0.013], "metallic": 0.0, "roughness": 0.38, "coat": 0.0 },
+    "insert": { "preset": "rubber", "color": [0.02, 0.02, 0.02], "metallic": 0.0, "roughness": 0.85, "coat": 0.0 }
+  }
+}

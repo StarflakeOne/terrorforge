@@ -1,8 +1,8 @@
-// TerrorForge web designer: live 3D preview of knobs, sliders and faceplates, and image export.
+// TerrorForge web designer: live 3D preview of knobs, sliders, switches, levers and faceplates, and image export.
 
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { PLATE_T, buildControl, faceplateNormalize, frameExtent, valueTransform } from "./geometry.js";
+import { PLATE_T, buildControl, faceplateNormalize, frameCount, frameExtent, valueTransform } from "./geometry.js";
 import { buildRing, buildScale, buildTrack, glowFor } from "./marks.js";
 import { drawLayer } from "./marksCanvas.js";
 import { DEFAULTS, LIBRARY, PRESETS, VERSION } from "./presets.js";
@@ -170,7 +170,8 @@ function makeView(canvas, opts) {
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(studioEnvironment(), 0.02).texture;
   const spin = new THREE.Group();
-  scene.add(spin);
+  const fixed = new THREE.Group(); // parts that take the control's offset but not its turn or tilt
+  scene.add(spin, fixed);
   const items = new THREE.Group(); // controls placed on a faceplate
   scene.add(items);
   const panelMat = opts.export
@@ -186,7 +187,7 @@ function makeView(canvas, opts) {
   key.shadow.normalBias = 0.02;
   const fill = new THREE.DirectionalLight(0xffffff, 0.3);
   scene.add(key, key.target, fill, fill.target);
-  return { renderer, scene, spin, items, panel, panelMat, key, fill, meshes: [] };
+  return { renderer, scene, spin, fixed, items, panel, panelMat, key, fill, meshes: [] };
 }
 
 const views = {
@@ -230,12 +231,12 @@ function rebuild() {
   const geos = partGeometries(built.parts);
   const matList = MAT_SLOTS.map(s => mats[s]);
   for (const v of Object.values(views)) {
-    v.meshes.forEach(m => { v.spin.remove(m); m.geometry.dispose(); });
-    v.meshes = geos.map(g => {
+    v.meshes.forEach(m => { m.parent.remove(m); m.geometry.dispose(); });
+    v.meshes = geos.map((g, i) => {
       const m = new THREE.Mesh(v === views.orbit ? g : g.clone(), matList);
       m.castShadow = true;
       m.receiveShadow = true;
-      v.spin.add(m);
+      (built.parts[i].fixed ? v.fixed : v.spin).add(m);
       return m;
     });
   }
@@ -261,6 +262,14 @@ function materialSet(preset) {
     set[slot] = mm;
   }
   return MAT_SLOTS.map(s => set[s]);
+}
+
+// Place a control's groups for its value: knob turn, slider / switch offset, lever lift and tilt
+// (fixed parts take the offset and lift only)
+function applyTransform(spin, fixed, t) {
+  spin.position.set(t.x, t.y, t.z);
+  spin.rotation.set(0, t.tilt, t.rot);
+  fixed.position.set(t.x, t.y, t.z);
 }
 
 // Item centre (panel pixels at 1x) to plate millimetres
@@ -292,16 +301,15 @@ function rebuildItems() {
       const group = new THREE.Group();
       group.position.set(x, y, PLATE_T);
       group.scale.setScalar(itemSize(it));
-      const spin = new THREE.Group();
-      spin.rotation.z = t.rot;
-      spin.position.y = t.y;
-      for (const g of geos) {
+      const spin = new THREE.Group(), fixed = new THREE.Group();
+      applyTransform(spin, fixed, t);
+      geos.forEach((g, i) => {
         const m = new THREE.Mesh(v === views.orbit ? g : g.clone(), list);
         m.castShadow = state.faceplate.controlShadows;
         m.receiveShadow = true;
-        spin.add(m);
-      }
-      group.add(spin);
+        (b.parts[i].fixed ? fixed : spin).add(m);
+      });
+      group.add(spin, fixed);
       v.items.add(group);
     }
   }
@@ -355,16 +363,14 @@ function frameOrbit(size, force = false) {
 
 function applyValue() {
   const t = valueTransform(state, value);
-  for (const v of Object.values(views)) {
-    v.spin.rotation.z = t.rot;
-    v.spin.position.y = t.y;
-  }
+  for (const v of Object.values(views)) applyTransform(v.spin, v.fixed, t);
   drawMarks();
 }
 
 // ===== Marks (scale + value ring) =====
 const hasMarks = () => (state.type === "knob" && (state.knob.scale.enabled || state.knob.ring.enabled))
-  || (state.type === "slider" && (state.slider.track.enabled || state.slider.scale.enabled || state.slider.light.enabled));
+  || (state.type === "slider" && (state.slider.track.enabled || state.slider.scale.enabled || state.slider.light.enabled))
+  || ((state.type === "switch" || state.type === "lever") && state[state.type].slot.enabled);
 
 // Draw marks layers for value v on a canvas covering the frame extent ("ring" is the slider value light too)
 function paintMarks(ctx, v, layers = ["track", "scale", "ring"]) {
@@ -655,7 +661,9 @@ for (const split of document.querySelectorAll(".splitter")) {
 }
 const sidebar = $("sidebar");
 const KNOB = p => p.type === "knob", SLIDER = p => p.type === "slider", PLATE = p => p.type === "faceplate";
+const SWITCH = p => p.type === "switch", LEVER = p => p.type === "lever";
 const CONTROL = p => p.type !== "faceplate";
+const TYPE_LABELS = { faceplate: "Faceplate", knob: "Knob", lever: "Lever", slider: "Slider", switch: "Switch" };
 
 // [path, label, min, max, step, unit]
 const SECTIONS = [
@@ -698,6 +706,33 @@ const SECTIONS = [
     ["slider.squareness", "Squareness", 2, 12, 0.1, ""],
     ["slider.taper", "Taper", 0, 4, 0.05, "mm"],
     ["slider.travel", "Travel", 10, 150, 1, "mm"]] },
+  { title: "Shape", when: SWITCH, fields: [
+    ["switch.orientation", "Orientation", [["horizontal", "Horizontal"], ["vertical", "Vertical"]]],
+    ["switch.positions", "Positions", [[2, "2"], [3, "3"], [4, "4"], [5, "5"]]],
+    ["switch.travel", "Travel", 1, 60, 0.1, "mm"],
+    ["switch.width", "Width", 1, 30, 0.1, "mm"],
+    ["switch.length", "Length", 1, 30, 0.1, "mm"],
+    ["switch.height", "Height", 1, 20, 0.1, "mm"],
+    ["switch.fillet", "Edge rounding", 0.05, 3, 0.05, "mm"],
+    ["switch.ribs", "Ribs", 0, 20, 1, ""],
+    ["switch.ribHeight", "Rib height", 0, 2, 0.05, "mm"]] },
+  { title: "Slot", when: SWITCH, toggle: "switch.slot.enabled", fields: [
+    ["switch.slot.width", "Width", 1, 40, 0.1, "mm"],
+    ["switch.slot.length", "Length", 1, 80, 0.1, "mm"],
+    ["switch.slot.color", "Color", "color"]] },
+  { title: "Shape", when: LEVER, fields: [
+    ["lever.armWidth", "Arm width", 1, 30, 0.1, "mm"],
+    ["lever.armThickness", "Arm thickness", 1, 30, 0.1, "mm"],
+    ["lever.armLength", "Arm length", 1, 60, 0.1, "mm"],
+    ["lever.fillet", "Edge rounding", 0.05, 5, 0.05, "mm"],
+    ["lever.drumRadius", "Drum radius", 1, 60, 0.1, "mm"],
+    ["lever.drumLength", "Drum length", 1, 60, 0.1, "mm"],
+    ["lever.drumRise", "Drum rise", 0, 20, 0.1, "mm"],
+    ["lever.angleRange", "Swing", 5, 120, 1, "°"]] },
+  { title: "Slot", when: LEVER, toggle: "lever.slot.enabled", fields: [
+    ["lever.slot.width", "Width", 1, 60, 0.1, "mm"],
+    ["lever.slot.length", "Length", 1, 120, 0.1, "mm"],
+    ["lever.slot.color", "Color", "color"]] },
   { title: "Knurl", when: KNOB, fields: [
     ["knob.knurl.count", "Ribs", 0, 96, 1, ""],
     ["knob.knurl.depth", "Depth", 0, 1.5, 0.01, "mm"],
@@ -772,7 +807,7 @@ const SECTIONS = [
     ["lighting.preset", "Preset", Object.entries(LIBRARY.lighting).map(([k, v]) => [k, v.label]).sort((a, b) => a[1].localeCompare(b[1]))],
     ["lighting.panelColor", "Preview panel", "color"]] },
   { title: "Export", fields: [
-    ["export.frames", "Frames", 2, 256, 1, "", CONTROL],
+    ["export.frames", "Frames", 2, 256, 1, "", p => CONTROL(p) && !SWITCH(p)],
     ["export.angleRange", "Rotation range", 30, 360, 1, "°", KNOB],
     ["export.size", "Frame width (1x)", 16, 512, 1, "px", CONTROL],
     ["export.margin", "Margin", 0, 10, 0.1, "mm", CONTROL],
@@ -835,7 +870,7 @@ function fieldControl(f) {
   const [path, label, a, b, step, unit, when] = f;
   if (when && !when(state)) return null;
   const get = () => getPath(state, path), set = v => setPath(state, path, v);
-  const relayout = path.endsWith(".style") || path === "faceplate.format";
+  const relayout = path.endsWith(".style") || path === "faceplate.format" || path === "switch.positions";
   if (Array.isArray(a)) return row(label, selectControl(get, relayout ? v => { set(v); buildSidebar(); } : set, a));
   if (a === "color") {
     const c = Object.assign(document.createElement("input"), { type: "color", value: linToHex(get()) });
@@ -934,7 +969,7 @@ $("itemFile").addEventListener("change", async e => {
   if (!f) return;
   try {
     const data = JSON.parse(await f.text());
-    if (data.format !== "terrorforge-preset" || data.type === "faceplate") throw new Error("Not a knob or slider preset");
+    if (data.format !== "terrorforge-preset" || data.type === "faceplate") throw new Error("Not a control preset");
     addControl(data);
   } catch (err) {
     alert(`Could not add control: ${err.message}`);
@@ -954,7 +989,7 @@ function layoutEditor(el) {
   el.append(fieldControl(["faceplate.grid", "Snap grid", 0, 100, 1, "px"]));
   el.append(fieldControl(["faceplate.controlShadows", "Control shadows", "check"]));
 
-  // add controls (built-in knob/slider presets or a preset file) and screws
+  // add controls (built-in control presets or a preset file) and screws
   const actions = document.createElement("div");
   actions.className = "layout-actions";
   const add = document.createElement("select");
@@ -983,7 +1018,7 @@ function layoutEditor(el) {
     tick.addEventListener("change", () => { tick.checked ? checked.add(it.name) : checked.delete(it.name); buildSidebar(); });
     const kind = document.createElement("span");
     kind.className = "kind";
-    kind.textContent = it.kind === "screw" ? "Screw" : itemPreset(it).type === "slider" ? "Slider" : "Knob";
+    kind.textContent = it.kind === "screw" ? "Screw" : TYPE_LABELS[itemPreset(it).type];
     r.append(tick, button(it.name, () => { selected = it.name; buildSidebar(); }), kind);
     list.append(r);
   }
@@ -1066,7 +1101,7 @@ function buildSidebar() {
     bar.append(button("Cancel", () => finishEdit(false)), button("Done", () => finishEdit(true)));
     head.append(note, bar);
   }
-  for (const [t, l] of editing ? [] : [["faceplate", "Faceplate"], ["knob", "Knob"], ["slider", "Slider"]]) {
+  for (const [t, l] of editing ? [] : Object.entries(TYPE_LABELS)) {
     const b = document.createElement("button");
     b.textContent = l;
     b.className = state.type === t ? "on" : "";
@@ -1093,11 +1128,14 @@ function buildSidebar() {
       layoutEditor(el);
     } else if (sec.materials && PLATE(state)) {
       el.append(materialEditor("plate", "Plate"));
+    } else if (sec.materials && LEVER(state)) {
+      el.append(materialEditor("body", "Arm"));
+      el.append(materialEditor("insert", "Drum"));
     } else if (sec.materials) {
       el.append(materialEditor("body", "Body"));
       if (KNOB(state) && state.knob.insert.enabled) el.append(materialEditor("insert", "Insert"));
       if (KNOB(state) && state.knob.skirt.enabled) el.append(materialEditor("skirt", "Skirt"));
-      el.append(materialEditor("indicator", "Indicator"));
+      if (!SWITCH(state)) el.append(materialEditor("indicator", "Indicator"));
     } else {
       for (const f of sec.fields) {
         const c = fieldControl(f);
@@ -1164,8 +1202,8 @@ function updateInfo() {
   if (!built) return;
   const sizes = frameSizes().map(f => `${f.scale}x: ${f.w}×${f.h} px`).join(" · ");
   if (PLATE(state)) { $("info").textContent = sizes; return; }
-  const frame = Math.round(value * (state.export.frames - 1));
-  $("info").textContent = `Frame ${frame + 1} / ${state.export.frames}  ·  ${sizes}`;
+  const frames = frameCount(state), frame = Math.round(value * (frames - 1));
+  $("info").textContent = `Frame ${frame + 1} / ${frames}  ·  ${sizes}`;
 }
 
 // ===== Export =====
@@ -1178,12 +1216,14 @@ const pngBytes = async c => new Uint8Array(await (await new Promise(res => c.toB
 // "marks" names the marks layer drawn by paintMarks(); the control layer is the 3D render.
 function exportLayers() {
   if (PLATE(state)) return [{ name: "faceplate", frames: 1, suffix: "" }];
-  const frames = state.export.frames;
+  const frames = frameCount(state);
   const out = [];
   const add = (on, name, n, suffix, marks) => on && out.push({ name, frames: n, suffix, marks });
   if (KNOB(state)) {
     add(state.knob.scale.enabled, "scale", 1, "_scale", "scale");
     add(state.knob.ring.enabled, "ring", frames, "_ring", "ring");
+  } else if (SWITCH(state) || LEVER(state)) {
+    add(state[state.type].slot.enabled, "slot", 1, "_slot", "track");
   } else {
     add(state.slider.track.enabled, "track", 1, "_track", "track");
     add(state.slider.scale.enabled, "scale", 1, "_scale", "scale");
@@ -1251,8 +1291,10 @@ async function exportControl() {
     type: state.type,
     frames: out.frames,
     orientation: "vertical",
-    angleRange: KNOB(state) ? state.export.angleRange : null,
-    travelMM: SLIDER(state) ? state.slider.travel : null,
+    angleRange: KNOB(state) ? state.export.angleRange : LEVER(state) ? state.lever.angleRange : null,
+    travelMM: SLIDER(state) ? state.slider.travel : SWITCH(state) ? state.switch.travel : null,
+    positions: SWITCH(state) ? out.frames : null,
+    travelAxis: SWITCH(state) && state.switch.orientation === "horizontal" ? "x" : SLIDER(state) || SWITCH(state) ? "y" : null,
     sizes: out.sizes.map(f => ({ scale: f.scale, frameWidth: f.w, frameHeight: f.h })),
     layers: out.layers.map(L => ({ ...L, images: L.images.map((file, k) => ({ file, scale: out.sizes[k].scale })) })),
     combined: combined ? { frames: out.frames, images: out.images("_combined").map((file, k) => ({ file, scale: out.sizes[k].scale })) } : null,

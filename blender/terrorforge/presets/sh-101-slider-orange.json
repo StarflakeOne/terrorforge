@@ -1,0 +1,12 @@
+{
+  "format": "terrorforge-preset", "version": 1, "name": "SH-101 Slider Orange", "type": "slider",
+  "slider": {
+    "width": 9.0, "length": 13.0, "height": 8.0, "fillet": 0.7, "squareness": 10.0, "taper": 0.4, "travel": 45.0,
+    "top": { "style": "flat", "depth": 0.8, "ridges": 4, "ridgeHeight": 0.5 },
+    "indicator": { "style": "line", "width": 1.0 }
+  },
+  "materials": {
+    "body": { "preset": "black-plastic", "color": [0.012, 0.012, 0.013], "metallic": 0.0, "roughness": 0.38, "coat": 0.0 },
+    "indicator": { "preset": "orange-paint", "color": [1.0, 0.25, 0.02], "metallic": 0.0, "roughness": 0.45, "coat": 0.0 }
+  }
+}

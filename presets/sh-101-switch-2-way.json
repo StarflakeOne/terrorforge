@@ -1,0 +1,11 @@
+{
+  "format": "terrorforge-preset", "version": 1, "name": "SH-101 Switch 2-Way", "type": "switch",
+  "switch": {
+    "orientation": "vertical", "positions": 2, "travel": 8.0,
+    "width": 5.5, "length": 6.0, "height": 4.0, "fillet": 0.5, "ribs": 6, "ribHeight": 0.3,
+    "slot": { "enabled": true, "width": 7.5, "length": 16.0, "color": [0.008, 0.008, 0.009] }
+  },
+  "materials": {
+    "body": { "preset": "black-plastic", "color": [0.012, 0.012, 0.013], "metallic": 0.0, "roughness": 0.38, "coat": 0.0 }
+  }
+}

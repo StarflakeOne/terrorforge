@@ -1,6 +1,6 @@
 """TerrorForge geometry.
 
-Line-by-line port of web/src/geometry.js: builds knob and slider meshes from a preset.
+Line-by-line port of web/src/geometry.js: builds knob, slider, switch, lever and faceplate meshes from a preset.
 All units are millimetres, Z is up, and a control is built at value 0.5 orientation
 (knob indicator pointing +Y). Any change must be made in both files.
 """
@@ -285,6 +285,103 @@ def build_slider(sl):
     return {"parts": parts, "width": sl["width"], "length": sl["length"], "height": H}
 
 
+# ===== Switch =====
+def add_rib(part, mat, u, t, hgt, z, across, vertical):
+    """A ridge across the switch's top at u along its travel: base t wide, hgt high, from -across to +across.
+    Built with the travel along Y; a horizontal switch's swaps X and Y (a mirror, so its faces turn round)."""
+    def P(q, w, h):
+        return add_vert(part, q, w, h) if vertical else add_vert(part, w, q, h)
+
+    def tri(i, j, k):
+        if vertical:
+            add_tri(part, mat, i, j, k)
+        else:
+            add_tri(part, mat, i, k, j)
+
+    def pts(s):
+        return P(s, u - t / 2, z), P(s, u, z + hgt), P(s, u + t / 2, z)
+    # each face its own vertices, so the ridge stays sharp
+    A, B, _ = pts(-across)
+    A2, B2, _ = pts(across)
+    tri(A, A2, B)  # the side towards -travel
+    tri(A2, B2, B)
+    _, D, C = pts(-across)
+    _, D2, C2 = pts(across)
+    tri(D, D2, C)  # the side towards +travel
+    tri(D2, C2, C)
+    A, B, C = pts(-across)
+    A2, B2, C2 = pts(across)
+    tri(A, B, C)  # the ends
+    tri(A2, C2, B2)
+
+
+def build_switch(sw):
+    """A slide switch's cap: a rounded block with ribs across its travel, built at its middle position.
+    Vertical switches travel along Y, horizontal ones along X."""
+    body = new_part("body")
+    H = sw["height"]
+    f = clamp(sw["fillet"], 0.05, min(sw["width"], sw["length"], H) * 0.45)
+    vertical = sw["orientation"] != "horizontal"
+    a = (sw["width"] if vertical else sw["length"]) / 2
+    b = (sw["length"] if vertical else sw["width"]) / 2
+    add_rounded_box(body, "body", 0, 0, a, b, f, 0, H, f)
+    n = max(0, math.floor(sw["ribs"] + 0.5))
+    if n > 0:
+        # ribs spread over the flat top, across the travel: ridges with sloped sides, so the light catches one
+        # side and not the other and they read from straight above
+        along = (b if vertical else a) - f
+        across = (a if vertical else b) - f
+        spacing = 2 * along / n
+        t = spacing * 0.9
+        hgt = max(sw["ribHeight"], 0.01)
+        for i in range(n):
+            add_rib(body, "body", (i - (n - 1) / 2) * spacing, t, hgt, H - 0.01, across, vertical)
+    return {"parts": [body], "width": 2 * a, "length": 2 * b, "height": H + max(sw["ribHeight"], 0)}
+
+
+# ===== Lever =====
+def add_drum(part, mat, r, z_cut, y0, y1, segs):
+    """The drum above the plate: the cylinder about the Y axis cut at z_cut, its side and both end caps."""
+    t0 = math.asin(clamp(z_cut / r, -1, 1))
+    t1 = math.pi - t0
+    arc = [(r * math.cos(t0 + (t1 - t0) * i / segs), r * math.sin(t0 + (t1 - t0) * i / segs)) for i in range(segs + 1)]
+
+    def row(y):
+        return [add_vert(part, x, y, z) for x, z in arc]
+    A, B = row(y0), row(y1)
+    for i in range(segs):
+        add_tri(part, mat, A[i], B[i], B[i + 1])
+        add_tri(part, mat, A[i], B[i + 1], A[i + 1])
+    # end caps: the circular segment above the cut, fanned from the middle of its chord
+    for y, front in ((y0, True), (y1, False)):
+        ids = row(y)
+        c = add_vert(part, 0, y, z_cut)
+        for i in range(segs):
+            if front:
+                add_tri(part, mat, ids[i], ids[i + 1], c)
+            else:
+                add_tri(part, mat, ids[i + 1], ids[i], c)
+
+
+def build_lever(lv):
+    """A bender lever: an arm standing on a drum that turns about an axis along Y, under the plate.
+    Built round its pivot (the drum's axis at the origin); value_transform lifts it so the drum's top
+    stands drumRise above the plate, and tilts the arm about the axis. The drum is only the part above the
+    plate and does not turn (a round drum looks the same turned): a part marked fixed takes the lift, not the tilt."""
+    body, drum = new_part("body"), new_part("insert")
+    drum["fixed"] = True
+    R = max(lv["drumRadius"], 1)
+    rise = clamp(lv["drumRise"], 0, R)
+    add_drum(drum, "insert", R, R - rise, -lv["drumLength"] / 2, lv["drumLength"] / 2, 96)
+    f = clamp(lv["fillet"], 0.05, min(lv["armWidth"], lv["armThickness"]) * 0.45)
+    add_rounded_box(body, "body", 0, 0, lv["armWidth"] / 2, lv["armThickness"] / 2, f, R - 0.5, R + lv["armLength"], f)
+    reach, half = R + lv["armLength"], lv["angleRange"] * math.pi / 360
+    swing = 2 * reach * math.sin(half) + lv["armWidth"]
+    chord = 2 * math.sqrt(max(0, R * R - (R - rise) ** 2))
+    return {"parts": [drum, body], "width": max(swing, chord), "length": max(lv["drumLength"], lv["armThickness"]),
+            "height": rise + lv["armLength"]}
+
+
 # ===== Faceplate =====
 PLATE_T = 2.0
 
@@ -494,7 +591,18 @@ def build_faceplate(fp_in):
 def build_control(preset):
     if preset["type"] == "faceplate":
         return build_faceplate(preset["faceplate"])
+    if preset["type"] == "switch":
+        return build_switch(preset["switch"])
+    if preset["type"] == "lever":
+        return build_lever(preset["lever"])
     return build_slider(preset["slider"]) if preset["type"] == "slider" else build_knob(preset["knob"])
+
+
+def frame_count(preset):
+    """Frames in a filmstrip: one per position for a switch, otherwise the export setting."""
+    if preset["type"] == "switch":
+        return int(clamp(math.floor(preset["switch"]["positions"] + 0.5), 2, 5))
+    return preset["export"]["frames"]
 
 
 def shadow_reach(preset, built):
@@ -513,15 +621,35 @@ def frame_extent(preset, built):
     if preset["type"] == "slider":
         return (2 * max(built["width"] / 2, mx) + 2 * m,
                 max(built["length"] + preset["slider"]["travel"], 2 * my) + 2 * m)
+    if preset["type"] == "switch":
+        vertical = preset["switch"]["orientation"] != "horizontal"
+        tr = preset["switch"]["travel"]
+        w = max(built["width"] + (0 if vertical else tr), 2 * mx)
+        h = max(built["length"] + (tr if vertical else 0), 2 * my)
+        return w + 2 * m, h + 2 * m
+    if preset["type"] == "lever":
+        return max(built["width"], 2 * mx) + 2 * m, max(built["length"], 2 * my) + 2 * m
     d = 2 * max(built["width"] / 2, mx) + 2 * m
     return d, d
 
 
 def value_transform(preset, v):
-    """Knob rotation (radians, about Z) or slider offset (mm, along Y) for a value 0..1."""
+    """Transform for a value 0..1: rot (radians, about Z: knobs), x / y (mm: sliders, switches), z (mm: the
+    lever's pivot under the plate) and tilt (radians, about the Y axis through the pivot: the lever, value 0
+    leaning left). Parts marked fixed take x, y and z only."""
+    t = {"rot": 0.0, "x": 0.0, "y": 0.0, "z": 0.0, "tilt": 0.0}
     if preset["type"] == "faceplate":
-        return 0.0, 0.0
+        return t
     if preset["type"] == "slider":
-        return 0.0, (v - 0.5) * preset["slider"]["travel"]
+        return {**t, "y": (v - 0.5) * preset["slider"]["travel"]}
+    if preset["type"] == "switch":
+        n = frame_count(preset)
+        u = math.floor(clamp(v, 0, 1) * (n - 1) + 0.5) / (n - 1)  # as Math.round
+        off = (u - 0.5) * preset["switch"]["travel"]
+        return {**t, "x": off} if preset["switch"]["orientation"] == "horizontal" else {**t, "y": off}
+    if preset["type"] == "lever":
+        lv = preset["lever"]
+        R = max(lv["drumRadius"], 1)
+        return {**t, "z": clamp(lv["drumRise"], 0, R) - R, "tilt": (v - 0.5) * math.radians(lv["angleRange"])}
     rng = math.radians(preset["export"]["angleRange"])
-    return rng / 2 - rng * v, 0.0
+    return {**t, "rot": rng / 2 - rng * v}

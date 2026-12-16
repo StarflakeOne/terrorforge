@@ -1,6 +1,6 @@
 # TerrorForge
 
-TerrorForge generates photoreal knob and slider filmstrips, faceplate backgrounds and complete panel layouts for plugin and Rack Extension UIs.
+TerrorForge generates photoreal knob, slider, switch and lever filmstrips, faceplate backgrounds and complete panel layouts for plugin and Rack Extension UIs.
 
 It has two parts that share one preset format and one geometry definition:
 
@@ -16,9 +16,11 @@ Design in the browser, save the preset, load it in Blender, and render.
 - **Value ring**: arc, radial bars, round LEDs or square LEDs that follow the value (bipolar, pointer or unipolar), with on/off colours and glow
 - **Sliders**: fader cap with width, length, height, edge rounding, squareness, taper and travel; concave, flat or ridged top; indicator line
 - **Slider track, scale and value light**: the slot the cap runs in, dots/numbers/ticks beside it (left, right or both), and a lit bar or LED column in the slot that follows the value
+- **Switches**: slide switches with 2–5 positions, vertical or horizontal, a ribbed cap (width, length, height, edge rounding, ribs, rib height) and travel; one filmstrip frame per position; optional slot
+- **Levers**: a bender lever whose arm stands on a drum and swings left and right about an axis under the plate (arm width, thickness and length, drum radius, length and rise, swing angle), leaning the way it is pushed; optional slot
 - **Faceplates**: background panels sized in pixels (width × height of the exported 1x image, wood sides included) with a detail scale (px per mm) for screws, edges and sides, plus corner radius, edge rounding and a brushed, grain or smooth finish; optional wood sides (oak, rosewood, walnut) with adjustable height, and 4, 6 or 8 screws with a choice of drive (cross, hex, Pozidriv, slot, square, Torx, Torx Security), head (cylinder, domed, flat) and finish (black, brass, chrome), optionally turned at random from a seed
 - **Rack formats**: Rack 19-inch (any image width, 1–12U) and Rack Extension (3770 px wide, 345 px per U, 1–9U) with rack ears, mounting slots and rack screws
-- **Panel layout**: place knobs, sliders and free screws on a faceplate, drag them with a snap grid, align and distribute them, mirror screws; export renders the panel background, a preview and one filmstrip set per control, plus `layout.json` (and `device_2D.lua` for Rack Extensions)
+- **Panel layout**: place knobs, sliders, switches, levers and free screws on a faceplate, drag them with a snap grid, align and distribute them, mirror screws; export renders the panel background, a preview and one filmstrip set per control, plus `layout.json` (and `device_2D.lua` for Rack Extensions)
 - **Materials**: per part (body, insert, skirt, indicator, plate) with presets (anodized/brushed aluminium, chrome, plastics, rubber, paints) or custom colour, metallic, roughness and clear coat
 - **Lighting**: Dramatic, Soft and Studio setups, matched between both tools
 - **Export**: vertical filmstrips at 1x/2x/3x/4x, any frame count and rotation range, transparent background with optional shadow; marks as separate layers or merged into a combined strip; faceplates as single images at exactly the set pixel size per scale; plus `manifest.json` and the preset used
@@ -30,7 +32,7 @@ Open `web/index.html` in a browser. No server or installation needed.
 - **Preset** picks a starting point; **Load…** and **Save…** read and write preset `.json` files
 - Drag in the 3D view to orbit; the **Filmstrip View** shows exactly what gets exported, and **Value** scrubs through the frames
 - For a faceplate the layout view takes the main area and the 3D view moves to the side panel: drag items to place them, tick items in the **Layout** list to align or distribute them
-- A selected control has a **Size** (%) and **Edit Control**, which opens its preset in the knob or slider editor; **Done** puts it back on the panel
+- A selected control has a **Size** (%) and **Edit Control**, which opens its preset in its own editor (Knob, Lever, Slider or Switch); **Done** puts it back on the panel
 - **Control shadows** in **Layout** turns the controls' shadows on or off for the whole panel, without changing the light
 - Drag the edges of the side columns to resize them; double-click an edge to restore its width
 - **Export** downloads a zip with the filmstrips (or the faceplate image), `manifest.json` and the preset
@@ -51,7 +53,7 @@ The `TF_Camera_Preview` camera gives a perspective beauty shot; `TF_Camera_Films
 
 ## Using the filmstrips
 
-Each frame is stacked vertically. Frame 1 is value 0 (knob fully counter-clockwise, slider at the bottom); the last frame is value 1.
+Each frame is stacked vertically. Frame 1 is value 0 (knob fully counter-clockwise, slider at the bottom, a vertical switch in its bottom position and a horizontal one in its left, the lever leaning fully left); the last frame is value 1. A switch has one frame per position.
 
 All layers share the same frame size and are drawn on top of each other in this order (bottom first):
 
@@ -62,9 +64,10 @@ All layers share the same frame size and are drawn on top of each other in this 
 | Slider | Track | `<name>_track_<n>x.png` | 1 (static) |
 | Slider | Scale | `<name>_scale_<n>x.png` | 1 (static) |
 | Slider | Value light | `<name>_light_<n>x.png` | all |
-| Both | Control | `<name>_<n>x.png` | all |
+| Switch, lever | Slot | `<name>_slot_<n>x.png` | 1 (static) |
+| All | Control | `<name>_<n>x.png` | all |
 
-With **Combined strip** on, `<name>_combined_<n>x.png` holds all layers merged. A faceplate exports one image per scale, `<name>_<n>x.png`. `manifest.json` lists the frame size per scale and the layers in stacking order.
+With **Combined strip** on, `<name>_combined_<n>x.png` holds all layers merged. A faceplate exports one image per scale, `<name>_<n>x.png`. `manifest.json` lists the frame size per scale and the layers in stacking order, and for a switch its positions and the axis it travels along (`travelAxis`: `x` or `y`).
 
 When shadows are on, the frame margin grows automatically so the whole shadow fits; **Frame width** sets the full frame, shadow included.
 
@@ -97,4 +100,8 @@ python3 tools/check_geometry.py     # verify both geometry builders produce iden
 
 ## Credits
 
-Lennie Winbladh, Vendor Sales Director - Nordics at Exclusive Networks Sweden
+StarflakeOne
+
+## License
+
+GPL-3.0-or-later. See `LICENSE`.

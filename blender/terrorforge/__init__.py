@@ -1,4 +1,4 @@
-"""TerrorForge: photoreal knob and slider filmstrips for plugin UIs."""
+"""TerrorForge: photoreal knob, slider, switch and lever filmstrips for plugin UIs."""
 import pathlib
 import tomllib
 

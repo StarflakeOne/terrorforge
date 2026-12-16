@@ -1,4 +1,4 @@
-// TerrorForge marks: printed scales, value rings (knobs), and track + value light (sliders).
+// TerrorForge marks: printed scales, value rings (knobs), track + value light (sliders), slots (switches, levers).
 //
 // Builds flat 2D primitives in millimetres (origin = knob centre, Y up). The renderers
 // (web/src/marksCanvas.js and blender/terrorforge/marks_raster.py) only draw these primitives.
@@ -95,6 +95,10 @@ export function marksExtent(preset) {
     if (k.ring.enabled) out = Math.max(out, r.ringOuter + k.ring.glow * k.ring.size * 1.5);
     if (k.scale.enabled) out = Math.max(out, r.scaleOuter);
     return [out, out];
+  }
+  if (preset.type === "switch" || preset.type === "lever") {
+    const [slot] = buildTrack(preset);
+    return slot ? [slot.w / 2, slot.h / 2] : [0, 0];
   }
   if (preset.type !== "slider") return [0, 0];
   const sl = preset.slider, half = sl.travel / 2;
@@ -212,7 +216,21 @@ function litRange(mode, v) {
 }
 
 // ===== Slider track + value light =====
+// Slot of a switch or lever: width across its travel, length along it (a switch's travel is along Y when vertical,
+// a horizontal switch's and the lever's along X)
+function slotBox(preset) {
+  const s = preset[preset.type].slot;
+  const alongX = preset.type === "lever" || preset.switch.orientation === "horizontal";
+  const w = alongX ? s.length : s.width, h = alongX ? s.width : s.length;
+  const rim = s.color.map(c => Math.min(1, c + 0.06)), r = Math.min(w, h) * 0.15;
+  return [
+    { kind: "box", x: 0, y: 0, w: w + 2 * TRACK_RIM, h: h + 2 * TRACK_RIM, angle: 0, radius: r + TRACK_RIM, color: rim, alpha: 1, lit: false },
+    { kind: "box", x: 0, y: 0, w, h, angle: 0, radius: r, color: s.color, alpha: 1, lit: false },
+  ];
+}
+
 export function buildTrack(preset) {
+  if (preset.type === "switch" || preset.type === "lever") return preset[preset.type].slot.enabled ? slotBox(preset) : [];
   if (preset.type !== "slider" || !preset.slider.track.enabled) return [];
   const t = preset.slider.track, len = preset.slider.travel + t.width;
   const rim = t.color.map(c => Math.min(1, c + 0.06));

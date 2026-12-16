@@ -16,7 +16,7 @@ sys.modules["terrorforge"] = _pkg
 from terrorforge import geometry, marks  # noqa: E402
 
 JS = """
-import { buildControl, frameExtent } from "./web/src/geometry.js";
+import { buildControl, frameCount, frameExtent, valueTransform } from "./web/src/geometry.js";
 import { buildRing, buildScale, buildTrack } from "./web/src/marks.js";
 import { DEFAULTS, PRESETS } from "./web/src/presets.js";
 const merge = (a, b) => { const o = structuredClone(a); for (const [k, v] of Object.entries(b || {}))
@@ -46,6 +46,14 @@ for (const p of PRESETS) {
       const t = structuredClone(s); Object.assign(t.slider.scale, { enabled: true, style, side, minor: 1, numberFrom: -5, numberTo: 5 });
       Object.assign(t.slider.track, { enabled: true });
       marks.push(buildScale(t), buildTrack(t), frameExtent(t, b));
+    }
+  }
+  if (s.type === "switch" || s.type === "lever") {
+    for (const orientation of ["horizontal", "vertical"]) {
+      const t = structuredClone(s);
+      if (s.type === "switch") t.switch.orientation = orientation;
+      marks.push(buildTrack(t), frameExtent(t, buildControl(t)), [frameCount(t)]);
+      for (const v of [0, 0.3, 0.5, 0.7, 1]) marks.push(valueTransform(t, v));
     }
   }
   const variants = [];
@@ -133,6 +141,12 @@ def main():
                                                   "track": {"enabled": True}}})
                     w, h = geometry.frame_extent(t, py)
                     pm.extend([marks.build_scale(t), marks.build_track(t), {"w": w, "h": h}])
+        if preset["type"] in ("switch", "lever"):
+            for orientation in ("horizontal", "vertical"):
+                t = merge(preset, {"switch": {"orientation": orientation}} if preset["type"] == "switch" else {})
+                w, h = geometry.frame_extent(t, geometry.build_control(t))
+                pm.extend([marks.build_track(t), {"w": w, "h": h}, [geometry.frame_count(t)]])
+                pm.extend(geometry.value_transform(t, v) for v in (0, 0.3, 0.5, 0.7, 1))
         same &= close(pm, ref["marks"])
         pv = []
         if preset["type"] == "faceplate":

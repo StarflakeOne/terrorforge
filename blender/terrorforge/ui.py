@@ -196,6 +196,22 @@ class TF_PT_main(bpy.types.Panel):
                 if p.knob__ring__style in ("radial-bars", "square-leds"):
                     _fields(c, p, ("knob.ring.width",))
                 _fields(c, p, ("knob.ring.onColor", "knob.ring.offColor", "knob.ring.offOpacity", "knob.ring.glow"))
+        elif p.type == "switch":
+            c = _section(lay, ui, "shape", "Shape")
+            if c:
+                _fields(c, p, ("switch.orientation", "switch.positions", "switch.travel", "switch.width",
+                               "switch.length", "switch.height", "switch.fillet", "switch.ribs", "switch.ribHeight"))
+            c = _section(lay, ui, "track", "Slot", toggle="switch.slot.enabled")
+            if c:
+                _fields(c, p, ("switch.slot.width", "switch.slot.length", "switch.slot.color"))
+        elif p.type == "lever":
+            c = _section(lay, ui, "shape", "Shape")
+            if c:
+                _fields(c, p, ("lever.armWidth", "lever.armThickness", "lever.armLength", "lever.fillet",
+                               "lever.drumRadius", "lever.drumLength", "lever.drumRise", "lever.angleRange"))
+            c = _section(lay, ui, "track", "Slot", toggle="lever.slot.enabled")
+            if c:
+                _fields(c, p, ("lever.slot.width", "lever.slot.length", "lever.slot.color"))
         else:
             c = _section(lay, ui, "shape", "Shape")
             if c:
@@ -244,20 +260,25 @@ class TF_PT_main(bpy.types.Panel):
         c = _section(lay, ui, "materials", "Materials")
         if c and plate:
             _material(c, p, "plate", "Plate")
+        elif c and p.type == "lever":
+            _material(c, p, "body", "Arm")
+            _material(c, p, "insert", "Drum")
         elif c:
             _material(c, p, "body", "Body")
             if knob and p.knob__insert__enabled:
                 _material(c, p, "insert", "Insert")
             if knob and p.knob__skirt__enabled:
                 _material(c, p, "skirt", "Skirt")
-            _material(c, p, "indicator", "Indicator")
+            if p.type != "switch":
+                _material(c, p, "indicator", "Indicator")
         c = _section(lay, ui, "lighting", "Lighting")
         if c:
             c.prop(p, "lighting_preset")
             c.prop(p, "lighting_panelColor")
         c = _section(lay, ui, "export", "Export")
         if c and not plate:
-            _fields(c, p, ("export.frames",))
+            if p.type != "switch":
+                _fields(c, p, ("export.frames",))
             if knob:
                 _fields(c, p, ("export.angleRange",))
             _fields(c, p, ("export.size", "export.margin", "export.shadow"))
