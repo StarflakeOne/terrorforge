@@ -137,6 +137,42 @@ def _render(tmp):
     return _load_png(tmp)
 
 
+def shadow_reach_px(p, built, w):
+    """The shadow margin in pixels at a frame width of w, or None when the control has no shadow."""
+    if p["type"] == "faceplate" or not p["export"]["shadow"]:
+        return None
+    ext_w, _ = geometry.frame_extent(p, built)
+    return max(p["export"]["margin"], geometry.shadow_reach(p, built)) * w / ext_w
+
+
+def shadow_falloff(frame, m):
+    """The shadow catcher also catches the soft light and the sky the control hides (a faint darkening reaching the
+    frame's edge, which showed as a square round the control): each shadow pixel faded by its distance from the
+    control, to nothing at the shadow margin (where the frame begins), so it ends round the control, not at the
+    frame. The control itself (opaque) is kept."""
+    alpha = frame[..., 3]
+    near = alpha > 0.97                                 # the control
+    steps = max(1, int(np.ceil(m)))
+    dist = np.full(alpha.shape, float(steps), np.float32)
+    dist[near] = 0
+    cur = near.copy()
+    for i in range(1, steps + 1):
+        grown = cur.copy()
+        grown[1:] |= cur[:-1]
+        grown[:-1] |= cur[1:]
+        grown[:, 1:] |= cur[:, :-1]
+        grown[:, :-1] |= cur[:, 1:]
+        if i % 2 == 0:                                  # every other step diagonally too: about round
+            grown[1:, 1:] |= cur[:-1, :-1]
+            grown[:-1, :-1] |= cur[1:, 1:]
+            grown[1:, :-1] |= cur[:-1, 1:]
+            grown[:-1, 1:] |= cur[1:, :-1]
+        dist[grown & ~cur] = i
+        cur = grown
+    t = np.clip(1 - dist / steps, 0, 1)
+    frame[..., 3] = np.where(near, alpha, alpha * t * t * (3 - 2 * t))
+
+
 def render_filmstrip(context, folder=None, include_static=True, write_meta=True):
     """Render the current control (or a faceplate without layout) into filmstrips.
     include_static: also the static mark layers (left out for faceplate items, where they are printed on the panel).
@@ -159,6 +195,8 @@ def render_filmstrip(context, folder=None, include_static=True, write_meta=True)
             for s in sizes:
                 strips[(L["name"], s["scale"])][:] = scene.draw_marks(p, 0, s["w"], s["h"], (L["marks"],))
 
+    reach = shadow_reach_px(p, built, big["w"])
+
     wm = context.window_manager
     wm.progress_begin(0, frames)
     try:
@@ -167,6 +205,8 @@ def render_filmstrip(context, folder=None, include_static=True, write_meta=True)
                 v = i / (frames - 1) if frames > 1 else 0.5
                 props.value = v
                 frame = _render(tmp)
+                if reach is not None:
+                    shadow_falloff(frame, reach)
                 for s in sizes:
                     rows = slice(i * s["h"], (i + 1) * s["h"])
                     stack = np.zeros((s["h"], s["w"], 4), np.float32)

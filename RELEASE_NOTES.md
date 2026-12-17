@@ -7,6 +7,7 @@
 - **SH-101 presets**: SH-101 Bender, SH-101 Knob, SH-101 Slider Green, SH-101 Slider Orange, SH-101 Switch, SH-101 Switch 2-Way and SH-101 Switch Horizontal
 - Switches and levers can be placed on a faceplate layout and edited with **Edit Control**, in the web app and in **Render Panel** in Blender
 - The type buttons (Faceplate, Knob, Lever, Slider, Switch) fit the sidebar
+- **Blender**: a control's soft shadow now fades out round the control instead of stopping at the frame's edge (a faint square showed round controls placed on a panel)
 - LICENSE (GPL-3.0) added; README credits StarflakeOne
 - Leftover test images removed from the repository
 
