@@ -1,5 +1,10 @@
 # Release Notes
 
+## 0.6.0
+
+- **Cut indicator** for knobs: a sloped flat cut into the cap from its top edge down (Start sets how far from the middle it begins at the top, End how far down the side it runs out), with a painted mark along its slope near its outer end, as on the TB-303's knobs; in the web app and in Blender
+- **TB-303 Knob preset**: a smooth satin-silver cap with the cut and a white mark, on a brushed silver skirt
+
 ## 0.5.0
 
 - **Switches**: a new control type for slide switches: 2–5 positions, vertical or horizontal, a ribbed cap and its travel; the filmstrip has one frame per position, each with its own shadow; an optional slot (width, length, colour) exported as its own layer

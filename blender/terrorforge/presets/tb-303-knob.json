@@ -1,0 +1,14 @@
+{
+  "format": "terrorforge-preset", "version": 1, "name": "TB-303 Knob", "type": "knob",
+  "knob": {
+    "baseDiameter": 15.0, "topDiameter": 14.55, "height": 6.9, "fillet": 0.4,
+    "knurl": { "count": 0, "depth": 0.28, "fade": 1.2 },
+    "indicator": { "style": "cut", "width": 0.6, "start": 0.2, "end": 0.95 },
+    "skirt": { "enabled": true, "diameter": 22.7, "height": 1.7, "bevel": 0.6 }
+  },
+  "materials": {
+    "body": { "preset": "custom", "color": [0.24, 0.24, 0.228], "metallic": 0.9, "roughness": 0.62, "coat": 0.0 },
+    "skirt": { "preset": "brushed-aluminium", "color": [0.28, 0.275, 0.26], "metallic": 0.9, "roughness": 0.64, "coat": 0.0 },
+    "indicator": { "preset": "white-paint", "color": [0.92, 0.92, 0.9], "metallic": 0.0, "roughness": 0.5, "coat": 0.0 }
+  }
+}

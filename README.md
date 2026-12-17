@@ -11,7 +11,7 @@ Design in the browser, save the preset, load it in Blender, and render.
 
 ## Features
 
-- **Knobs**: base/top diameter (taper), height, edge rounding, knurled ribs (count, depth, fade), skirt, top insert, indicator (dot, line, skirt line)
+- **Knobs**: base/top diameter (taper), height, edge rounding, knurled ribs (count, depth, fade), skirt, top insert, indicator (cut, dot, line, skirt line; a cut is a sloped flat cut into the cap from its top edge down, with a painted mark on it, as on the TB-303)
 - **Scale**: printed marks around a knob as dots, numbers, ticks (with minor marks) or triangles
 - **Value ring**: arc, radial bars, round LEDs or square LEDs that follow the value (bipolar, pointer or unipolar), with on/off colours and glow
 - **Sliders**: fader cap with width, length, height, edge rounding, squareness, taper and travel; concave, flat or ridged top; indicator line

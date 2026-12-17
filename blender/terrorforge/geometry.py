@@ -14,6 +14,7 @@ SIDE_ROWS = 28
 FILLET_ROWS = 10
 DISH_ROWS = 12
 INDICATOR_T = 0.04  # paint thickness
+MARK_FROM, MARK_TO = 0.62, 0.92   # the cut's mark, of its depth from the top
 
 
 def clamp(v, a, b):
@@ -138,6 +139,25 @@ def build_knob(k):
     def groove(th):
         return (0.5 - 0.5 * math.cos(n * th)) ** 1.5
 
+    # a pointer cut into the cap (the TB-303's): a sloped flat facing +Y, from ind start (its chord's distance from
+    # the middle at the top, of the top's radius) down to where it leaves the side (ind end, of the height from the top)
+    cut = k["indicator"]["style"] == "cut"
+    c_top = clamp(k["indicator"]["start"], 0, 0.95) * R1
+    c_exit = max(clamp(k["indicator"]["end"], 0.05, 1) * (H - z0), 1e-3)
+
+    def chord(z):
+        return c_top + (R0 - c_top) * (H - z) / c_exit
+
+    def cutting(f_pt, z):
+        if not cut:
+            return f_pt
+        c_ = chord(z)
+
+        def pt(th):
+            x, y = f_pt(th)
+            return x, min(y, c_)
+        return pt
+
     side_top = H - f
 
     # bottom cap
@@ -149,12 +169,13 @@ def build_knob(k):
         z = z0 + (side_top - z0) * i / SIDE_ROWS
         amp = clamp((side_top - z) / max(k["knurl"]["fade"], 1e-3), 0, 1) * k["knurl"]["depth"] if n > 0 else 0
         rib = (lambda a: (lambda th: a * groove(th)))(amp) if amp > 0 else None
-        rings.append({"z": z, "mat": "body", "pt": circle(radius_at(z), rib)})
+        rings.append({"z": z, "mat": "body", "pt": cutting(circle(radius_at(z), rib), z)})
     rs = radius_at(side_top)
     cx = rs - f
     for i in range(1, FILLET_ROWS + 1):
         a = (math.pi / 2) * i / FILLET_ROWS
-        rings.append({"z": side_top + f * math.sin(a), "mat": "body", "pt": circle(cx + f * math.cos(a))})
+        zz = side_top + f * math.sin(a)
+        rings.append({"z": zz, "mat": "body", "pt": cutting(circle(cx + f * math.cos(a)), zz)})
     r_flat = cx
     ind_r, ind_z = r_flat, H
     if k["insert"]["enabled"]:
@@ -192,6 +213,15 @@ def build_knob(k):
     if style == "line":
         r0, r1 = clamp(ind["start"], 0, 1) * ind_r, clamp(ind["end"], 0, 1) * ind_r
         add_box(extra, "indicator", -w / 2, w / 2, min(r0, r1), max(r0, r1), ind_z - 0.01, ind_z + INDICATOR_T)
+    elif style == "cut":
+        # the white mark on the cut, along its slope, toward its outer end
+        zt, zb = H - c_exit * MARK_FROM, H - c_exit * MARK_TO
+        s_ = (R0 - c_top) / c_exit
+        ny, nz = 1 / math.hypot(1, s_), s_ / math.hypot(1, s_)    # the cut's outward normal
+        o = INDICATOR_T
+        q = [add_vert(extra, sx * w / 2, chord(z_) + ny * o, z_ + nz * o) for sx, z_ in ((-1, zt), (1, zt), (1, zb), (-1, zb))]
+        add_tri(extra, "indicator", q[0], q[2], q[1])
+        add_tri(extra, "indicator", q[0], q[3], q[2])
     elif style == "dot":
         r = clamp((ind["start"] + ind["end"]) / 2, 0, 1) * ind_r
         add_disc(extra, "indicator", 0, r, w * 0.9, ind_z - 0.01, ind_z + INDICATOR_T)

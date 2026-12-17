@@ -771,7 +771,7 @@ const SECTIONS = [
     ["slider.top.ridges", "Ridges", 0, 12, 1, ""],
     ["slider.top.ridgeHeight", "Ridge height", 0.05, 3, 0.05, "mm"]] },
   { title: "Indicator", when: KNOB, fields: [
-    ["knob.indicator.style", "Style", [["dot", "Dot"], ["line", "Line"], ["none", "None"], ["skirt-line", "Skirt line"]]],
+    ["knob.indicator.style", "Style", [["cut", "Cut"], ["dot", "Dot"], ["line", "Line"], ["none", "None"], ["skirt-line", "Skirt line"]]],
     ["knob.indicator.width", "Width", 0.1, 4, 0.05, "mm"],
     ["knob.indicator.start", "Start", 0, 1, 0.01, ""],
     ["knob.indicator.end", "End", 0, 1, 0.01, ""]] },

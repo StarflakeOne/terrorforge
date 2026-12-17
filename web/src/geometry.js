@@ -13,6 +13,7 @@ const SIDE_ROWS = 28;
 const FILLET_ROWS = 10;
 const DISH_ROWS = 12;
 const INDICATOR_T = 0.04; // paint thickness
+const MARK_FROM = 0.62, MARK_TO = 0.92; // the cut's mark, of its depth from the top
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 // ===== Mesh builder =====
@@ -112,6 +113,18 @@ function buildKnob(k) {
   const n = Math.max(0, Math.round(k.knurl.count));
   const segs = n > 0 ? n * 8 : 128;
   const groove = th => Math.pow(0.5 - 0.5 * Math.cos(n * th), 1.5);
+
+  // a pointer cut into the cap (the TB-303's): a sloped flat facing +Y, from ind start (its chord's distance from
+  // the middle at the top, of the top's radius) down to where it leaves the side (ind end, of the height from the top)
+  const cut = k.indicator.style === "cut";
+  const cTop = clamp(k.indicator.start, 0, 0.95) * R1;
+  const cExit = Math.max(clamp(k.indicator.end, 0.05, 1) * (H - z0), 1e-3);
+  const chord = z => cTop + (R0 - cTop) * (H - z) / cExit;
+  const cutting = (fPt, z) => {
+    if (!cut) return fPt;
+    const c = chord(z);
+    return th => { const [x, y] = fPt(th); return [x, Math.min(y, c)]; };
+  };
   const sideTop = H - f;
 
   // bottom cap
@@ -123,12 +136,13 @@ function buildKnob(k) {
     const z = z0 + (sideTop - z0) * i / SIDE_ROWS;
     const amp = n > 0 ? clamp((sideTop - z) / Math.max(k.knurl.fade, 1e-3), 0, 1) * k.knurl.depth : 0;
     const r = radiusAt(z);
-    rings.push({ z, mat: "body", pt: circle(r, amp > 0 ? th => amp * groove(th) : null) });
+    rings.push({ z, mat: "body", pt: cutting(circle(r, amp > 0 ? th => amp * groove(th) : null), z) });
   }
   const rs = radiusAt(sideTop), cx = rs - f;
   for (let i = 1; i <= FILLET_ROWS; i++) {
     const a = (Math.PI / 2) * i / FILLET_ROWS;
-    rings.push({ z: sideTop + f * Math.sin(a), mat: "body", pt: circle(cx + f * Math.cos(a)) });
+    const zz = sideTop + f * Math.sin(a);
+    rings.push({ z: zz, mat: "body", pt: cutting(circle(cx + f * Math.cos(a)), zz) });
   }
   const rFlat = cx;
   let indR = rFlat, indZ = H;
@@ -168,6 +182,15 @@ function buildKnob(k) {
   if (style === "line") {
     const r0 = clamp(ind.start, 0, 1) * indR, r1 = clamp(ind.end, 0, 1) * indR;
     addBox(extra, "indicator", -w / 2, w / 2, Math.min(r0, r1), Math.max(r0, r1), indZ - 0.01, indZ + INDICATOR_T);
+  } else if (style === "cut") {
+    // the white mark on the cut, along its slope, toward its outer end
+    const zt = H - cExit * MARK_FROM, zb = H - cExit * MARK_TO;
+    const s = (R0 - cTop) / cExit;
+    const ny = 1 / Math.hypot(1, s), nz = s / Math.hypot(1, s); // the cut's outward normal
+    const o = INDICATOR_T;
+    const q = [[-1, zt], [1, zt], [1, zb], [-1, zb]].map(([sx, z]) => addVert(extra, sx * w / 2, chord(z) + ny * o, z + nz * o));
+    addTri(extra, "indicator", q[0], q[2], q[1]);
+    addTri(extra, "indicator", q[0], q[3], q[2]);
   } else if (style === "dot") {
     const r = clamp((ind.start + ind.end) / 2, 0, 1) * indR;
     addDisc(extra, "indicator", 0, r, w * 0.9, indZ - 0.01, indZ + INDICATOR_T);

@@ -31,7 +31,7 @@ FIELDS = [
     ("knob.insert.enabled", "Insert", "bool", 0, 0),
     ("knob.insert.diameter", "Diameter", "float", 1, 40),
     ("knob.insert.depth", "Depth", "float", 0, 3),
-    ("knob.indicator.style", "Style", [("dot", "Dot", ""), ("line", "Line", ""), ("none", "None", ""),
+    ("knob.indicator.style", "Style", [("cut", "Cut", ""), ("dot", "Dot", ""), ("line", "Line", ""), ("none", "None", ""),
                                        ("skirt-line", "Skirt Line", "")], 0, 0),
     ("knob.indicator.width", "Width", "float", 0.1, 4),
     ("knob.indicator.start", "Start", "factor", 0, 1),
