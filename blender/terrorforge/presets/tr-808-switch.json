@@ -1,0 +1,40 @@
+{
+  "format": "terrorforge-preset",
+  "version": 1,
+  "name": "TR-808 Switch",
+  "type": "switch",
+  "switch": {
+    "orientation": "vertical",
+    "positions": 2,
+    "travel": 8.5,
+    "width": 6.2,
+    "length": 7.4,
+    "height": 4.0,
+    "fillet": 0.5,
+    "ribs": 7,
+    "ribHeight": 0.3,
+    "slot": {
+      "enabled": false,
+      "width": 8.0,
+      "length": 17.0,
+      "color": [
+        0.008,
+        0.008,
+        0.009
+      ]
+    }
+  },
+  "materials": {
+    "body": {
+      "preset": "black-plastic",
+      "color": [
+        0.02,
+        0.02,
+        0.021
+      ],
+      "metallic": 0.0,
+      "roughness": 0.45,
+      "coat": 0.0
+    }
+  }
+}

@@ -4,6 +4,7 @@
 
 - **Cut indicator** for knobs: a sloped flat cut into the cap from its top edge down (Start sets how far from the middle it begins at the top, End how far down the side it runs out), with a painted mark along its slope near its outer end, as on the TB-303's knobs; in the web app and in Blender
 - **TB-303 Knob preset**: a smooth satin-silver cap with the cut and a white mark, on a brushed silver skirt
+- **TR-808 and TR-909 presets**: TR-808 Knob (a black ribbed body, a white cap, a black line), TR-808 Knob Level (its cap orange), TR-808 Master Volume (black, a ribbed skirt, an orange line), TR-808 Switch (a two-position voice switch) and TR-909 Knob (a dark blue body on a black skirt, a cream line)
 
 ## 0.5.0
 

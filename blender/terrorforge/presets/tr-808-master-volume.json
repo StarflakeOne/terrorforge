@@ -1,0 +1,15 @@
+{
+  "format": "terrorforge-preset", "version": 1, "name": "TR-808 Master Volume", "type": "knob",
+  "knob": {
+    "baseDiameter": 26.0, "topDiameter": 25.0, "height": 9.0, "fillet": 0.8,
+    "knurl": { "count": 0, "depth": 0.3, "fade": 1.2 },
+    "insert": { "enabled": false },
+    "indicator": { "style": "line", "width": 1.0, "start": 0.45, "end": 0.92 },
+    "skirt": { "enabled": true, "diameter": 33.0, "height": 2.6, "bevel": 0.6 }
+  },
+  "materials": {
+    "body": { "preset": "black-plastic", "color": [0.014, 0.014, 0.015], "metallic": 0.0, "roughness": 0.42, "coat": 0.0 },
+    "skirt": { "preset": "black-plastic", "color": [0.012, 0.012, 0.013], "metallic": 0.0, "roughness": 0.45, "coat": 0.0 },
+    "indicator": { "preset": "custom", "color": [0.95, 0.38, 0.22], "metallic": 0.0, "roughness": 0.45, "coat": 0.0 }
+  }
+}

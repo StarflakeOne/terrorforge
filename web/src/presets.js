@@ -4057,5 +4057,311 @@ export const PRESETS = [
         "coat": 0.0
       }
     }
+  },
+  {
+    "format": "terrorforge-preset",
+    "version": 1,
+    "name": "TR-808 Knob",
+    "type": "knob",
+    "knob": {
+      "baseDiameter": 15.0,
+      "topDiameter": 12.6,
+      "height": 8.5,
+      "fillet": 0.5,
+      "knurl": {
+        "count": 30,
+        "depth": 0.25,
+        "fade": 1.6
+      },
+      "insert": {
+        "enabled": true,
+        "diameter": 9.8,
+        "depth": 0.25
+      },
+      "indicator": {
+        "style": "line",
+        "width": 0.8,
+        "start": 0.3,
+        "end": 0.97
+      },
+      "skirt": {
+        "enabled": false
+      }
+    },
+    "materials": {
+      "body": {
+        "preset": "black-plastic",
+        "color": [
+          0.012,
+          0.012,
+          0.013
+        ],
+        "metallic": 0.0,
+        "roughness": 0.4,
+        "coat": 0.0
+      },
+      "insert": {
+        "preset": "custom",
+        "color": [
+          0.86,
+          0.85,
+          0.8
+        ],
+        "metallic": 0.0,
+        "roughness": 0.35,
+        "coat": 0.0
+      },
+      "indicator": {
+        "preset": "black-paint",
+        "color": [
+          0.015,
+          0.015,
+          0.015
+        ],
+        "metallic": 0.0,
+        "roughness": 0.5,
+        "coat": 0.0
+      }
+    }
+  },
+  {
+    "format": "terrorforge-preset",
+    "version": 1,
+    "name": "TR-808 Knob Level",
+    "type": "knob",
+    "knob": {
+      "baseDiameter": 15.0,
+      "topDiameter": 12.6,
+      "height": 8.5,
+      "fillet": 0.5,
+      "knurl": {
+        "count": 30,
+        "depth": 0.25,
+        "fade": 1.6
+      },
+      "insert": {
+        "enabled": true,
+        "diameter": 9.8,
+        "depth": 0.25
+      },
+      "indicator": {
+        "style": "line",
+        "width": 0.8,
+        "start": 0.3,
+        "end": 0.97
+      },
+      "skirt": {
+        "enabled": false
+      }
+    },
+    "materials": {
+      "body": {
+        "preset": "black-plastic",
+        "color": [
+          0.012,
+          0.012,
+          0.013
+        ],
+        "metallic": 0.0,
+        "roughness": 0.4,
+        "coat": 0.0
+      },
+      "insert": {
+        "preset": "custom",
+        "color": [
+          0.82,
+          0.2,
+          0.1
+        ],
+        "metallic": 0.0,
+        "roughness": 0.35,
+        "coat": 0.0
+      },
+      "indicator": {
+        "preset": "black-paint",
+        "color": [
+          0.015,
+          0.015,
+          0.015
+        ],
+        "metallic": 0.0,
+        "roughness": 0.5,
+        "coat": 0.0
+      }
+    }
+  },
+  {
+    "format": "terrorforge-preset",
+    "version": 1,
+    "name": "TR-808 Master Volume",
+    "type": "knob",
+    "knob": {
+      "baseDiameter": 26.0,
+      "topDiameter": 25.0,
+      "height": 9.0,
+      "fillet": 0.8,
+      "knurl": {
+        "count": 0,
+        "depth": 0.3,
+        "fade": 1.2
+      },
+      "insert": {
+        "enabled": false
+      },
+      "indicator": {
+        "style": "line",
+        "width": 1.0,
+        "start": 0.45,
+        "end": 0.92
+      },
+      "skirt": {
+        "enabled": true,
+        "diameter": 33.0,
+        "height": 2.6,
+        "bevel": 0.6
+      }
+    },
+    "materials": {
+      "body": {
+        "preset": "black-plastic",
+        "color": [
+          0.014,
+          0.014,
+          0.015
+        ],
+        "metallic": 0.0,
+        "roughness": 0.42,
+        "coat": 0.0
+      },
+      "skirt": {
+        "preset": "black-plastic",
+        "color": [
+          0.012,
+          0.012,
+          0.013
+        ],
+        "metallic": 0.0,
+        "roughness": 0.45,
+        "coat": 0.0
+      },
+      "indicator": {
+        "preset": "custom",
+        "color": [
+          0.95,
+          0.38,
+          0.22
+        ],
+        "metallic": 0.0,
+        "roughness": 0.45,
+        "coat": 0.0
+      }
+    }
+  },
+  {
+    "format": "terrorforge-preset",
+    "version": 1,
+    "name": "TR-808 Switch",
+    "type": "switch",
+    "switch": {
+      "orientation": "vertical",
+      "positions": 2,
+      "travel": 8.5,
+      "width": 6.2,
+      "length": 7.4,
+      "height": 4.0,
+      "fillet": 0.5,
+      "ribs": 7,
+      "ribHeight": 0.3,
+      "slot": {
+        "enabled": false,
+        "width": 8.0,
+        "length": 17.0,
+        "color": [
+          0.008,
+          0.008,
+          0.009
+        ]
+      }
+    },
+    "materials": {
+      "body": {
+        "preset": "black-plastic",
+        "color": [
+          0.02,
+          0.02,
+          0.021
+        ],
+        "metallic": 0.0,
+        "roughness": 0.45,
+        "coat": 0.0
+      }
+    }
+  },
+  {
+    "format": "terrorforge-preset",
+    "version": 1,
+    "name": "TR-909 Knob",
+    "type": "knob",
+    "knob": {
+      "baseDiameter": 20.0,
+      "topDiameter": 18.6,
+      "height": 13.0,
+      "fillet": 0.9,
+      "knurl": {
+        "count": 0,
+        "depth": 0.3,
+        "fade": 1.2
+      },
+      "insert": {
+        "enabled": false
+      },
+      "indicator": {
+        "style": "line",
+        "width": 1.0,
+        "start": 0.62,
+        "end": 0.99
+      },
+      "skirt": {
+        "enabled": true,
+        "diameter": 21.0,
+        "height": 3.2,
+        "bevel": 0.4
+      }
+    },
+    "materials": {
+      "body": {
+        "preset": "custom",
+        "color": [
+          0.012,
+          0.014,
+          0.055
+        ],
+        "metallic": 0.0,
+        "roughness": 0.85,
+        "coat": 0.0
+      },
+      "skirt": {
+        "preset": "black-plastic",
+        "color": [
+          0.012,
+          0.012,
+          0.014
+        ],
+        "metallic": 0.0,
+        "roughness": 0.5,
+        "coat": 0.0
+      },
+      "indicator": {
+        "preset": "custom",
+        "color": [
+          0.95,
+          0.66,
+          0.42
+        ],
+        "metallic": 0.0,
+        "roughness": 0.5,
+        "coat": 0.0
+      }
+    }
   }
 ];
